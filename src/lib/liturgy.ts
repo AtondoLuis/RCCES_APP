@@ -107,7 +107,7 @@ export function parseEwtnLiturgy(html: string, date: string): LiturgicalDay {
   };
 }
 
-export type DailyReading = { reference: string | null; text: string };
+export type DailyReading = { reference: string | null; text: string; refrain?: string };
 export type DailyReadings = {
   firstReading: DailyReading | null;
   psalm: DailyReading | null;
@@ -179,7 +179,19 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
   for (const key of ["firstReading", "psalm", "secondReading", "gospel"] as const) {
     const item = values[key];
     if (item && item.parts.length) {
-      result[key] = { reference: item.reference, text: item.parts.join("\n\n").slice(0, 16000) };
+      let text = item.parts.join("\n\n").slice(0, 16000);
+      const reading: DailyReading = { reference: item.reference, text };
+      if (key === "psalm") {
+        const paragraphs = text.split(/\n\n+/);
+        const refrainIndex = paragraphs.findIndex((paragraph) => /^R\.\s*\S/i.test(paragraph.trim()));
+        if (refrainIndex >= 0) {
+          reading.refrain = paragraphs[refrainIndex].trim().replace(/^R\.\s*/i, "");
+          paragraphs.splice(refrainIndex, 1);
+          text = paragraphs.join("\n\n").trim();
+          reading.text = text;
+        }
+      }
+      result[key] = reading;
     }
   }
   if (!result.firstReading || !result.psalm || !result.gospel) {
@@ -209,27 +221,32 @@ function cemSection(lines: string[], label: RegExp, nextLabels: RegExp[]): Daily
   if (start < 0) return null;
   let end = lines.length;
   for (let index = start + 1; index < lines.length; index += 1) {
-    if (nextLabels.some((next) => next.test(lines[index].trim()))) {
+    const line = lines[index].trim();
+    if (nextLabels.some((next) => next.test(line))) {
       end = index;
       break;
     }
-    if (/^PALABRA DEL SEÑOR\.?$/i.test(lines[index].trim()) && label.source.includes("EVANGELIO")) {
-      end = index + 1;
-      break;
-    }
-    if (/^PALABRA DE DIOS\.?$/i.test(lines[index].trim()) && !label.source.includes("SALMO") && !label.source.includes("EVANGELIO")) {
-      end = index + 1;
+    // End each reading before its proclamation response. CEM appends the whole Mass after the Gospel.
+    if (/^PALABRA DEL SEÑOR\\b/i.test(line) || /^PALABRA DE DIOS\\b/i.test(line)) {
+      end = index;
       break;
     }
   }
   const sectionLines = lines.slice(start + 1, end);
-  const referenceIndex = sectionLines.findIndex((line) => /^(?:Del|De la|De los|De las|Del santo|Del libro|Del salmo)\b/i.test(line));
+  const referenceIndex = sectionLines.findIndex((line) => /^(?:Del|De la|De los|De las|Del santo|Del libro|Del salmo)\\b/i.test(line));
   const reference = referenceIndex >= 0 ? sectionLines[referenceIndex] : null;
-  const textLines = sectionLines.filter((_, index) => index !== referenceIndex);
+  let textLines = sectionLines.filter((_, index) => index !== referenceIndex);
+  let refrain: string | undefined;
+  if (label.source.includes("SALMO")) {
+    const refrainIndex = textLines.findIndex((line) => /^R\\.\\s*\\S/i.test(line));
+    if (refrainIndex >= 0) {
+      refrain = textLines[refrainIndex].trim().replace(/^R\\.\\s*/i, "");
+      textLines = textLines.filter((_, index) => index !== refrainIndex);
+    }
+  }
   const text = textLines.join("\n\n").trim();
-  return text ? { reference, text: text.slice(0, 16000) } : null;
+  return text ? { reference, text: text.slice(0, 16000), ...(refrain ? { refrain } : {}) } : null;
 }
-
 export function parseCemMisalReadings(html: string, date: string): DailyReadings {
   const lines = cemTextLines(html);
   const dateMarker = date + " 00:00:00";
@@ -251,7 +268,7 @@ export function parseCemMisalReadings(html: string, date: string): DailyReadings
   const readingLabels = [firstLabel, psalmLabel, secondLabel, gospelLabel];
   const readings: DailyReadings = {
     firstReading: cemSection(block, firstLabel, [psalmLabel, secondLabel, gospelLabel]),
-    psalm: cemSection(block, psalmLabel, [secondLabel, gospelLabel, /^ACLAMACIÓN ANTES DEL EVANGELIO$/i]),
+    psalm: cemSection(block, psalmLabel, [secondLabel, gospelLabel, /^ACLAMACIÓN ANTES DEL EVANGELIO\\b/i]),
     secondReading: cemSection(block, secondLabel, [gospelLabel]),
     gospel: cemSection(block, gospelLabel, readingLabels.filter((label) => label !== gospelLabel).concat([/^ORACIÓN DE LOS FIELES$/i, /^LITURGIA EUCARÍSTICA$/i])),
     source: "CEM",
