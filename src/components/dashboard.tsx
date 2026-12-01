@@ -28,7 +28,7 @@ type SettingsRow = { women_clothing: string | null; men_clothing: string | null;
 type Mass = { id?: string; parish_id: string; mass_date: string; mass_time_id: string; title: string; subtitle: string | null; liturgical_cycle: string | null; status: string; liturgical_text_title: string | null; liturgical_text: string | null; liturgical_text_reference: string | null; image_url: string | null; notes: string | null; preview_visibility?: PreviewVisibility };
 type Availability = { person_id: string; mass_date: string; mass_time_id: string | null; status: "available" | "unavailable" | "pending" };
 type AssignmentMap = Record<string, string[]>;
-type DailyReading = { reference: string | null; text: string };
+type DailyReading = { reference: string | null; text: string; refrain?: string };
 type DailyReadings = { firstReading: DailyReading | null; psalm: DailyReading | null; secondReading: DailyReading | null; gospel: DailyReading | null; source: "CEM" | "EWTN"; sourceUrl: string; diocesanSourceUrl: string; liturgicalColor: string | null };
 
 const parishId = "00000000-0000-0000-0000-000000000001";
@@ -414,7 +414,7 @@ function DailyReadingBlock({ title, reading, date, parishName }: { title: string
       <h3 className="mt-3 text-center text-2xl font-black text-[#13263d] sm:text-3xl">{title}</h3>
       <p className="mt-2 text-center text-base font-semibold text-slate-600 sm:text-lg">{formatDate(date)}</p>
       {currentReading.reference && <p className="mt-6 border-y border-slate-200 py-3 text-center text-lg font-bold text-[#13263d] sm:text-xl">{currentReading.reference}</p>}
-      <p className="mt-6 whitespace-pre-line text-xl leading-9 text-slate-800 sm:text-2xl sm:leading-10">{currentReading.text}</p>
+      <>{currentReading.refrain && <p className="mt-6 rounded-lg bg-slate-50 p-4 text-center text-xl font-black leading-8 text-[#13263d] sm:text-2xl sm:leading-9">R. {currentReading.refrain}</p>}<p className="mt-6 whitespace-pre-line text-xl leading-9 text-slate-800 sm:text-2xl sm:leading-10">{currentReading.text}</p></>
       <p className="mt-8 border-t border-slate-200 pt-4 text-center text-sm font-semibold text-slate-500">RCCES · Lecturas del día</p>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-slate-50 p-3">
