@@ -29,7 +29,9 @@ export function getLiturgicalColor(date: string): string | null {
   }).calendarFor;
   const day = calendarFor({ year, country: "mexico", locale: "es" }, true)
     .find((entry) => entry.moment.format("YYYY-MM-DD") === date);
-  // Romcal 1.3.0 marks the Feast of Saint Andrew as white; the Roman liturgical norm is red for apostles.\n  if (day?.key === "saintAndrewTheApostle") return "RED";\n  const color = day?.data?.meta?.liturgicalColor;
+  // Romcal 1.3.0 marks the Feast of Saint Andrew as white; the Roman liturgical norm is red for apostles.
+  if (day?.key === "saintAndrewTheApostle") return "RED";
+  const color = day?.data?.meta?.liturgicalColor;
   if (typeof color === "string") return color.toUpperCase();
   if (color && typeof color === "object" && "key" in color && typeof color.key === "string") {
     return color.key.toUpperCase();
