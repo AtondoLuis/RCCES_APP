@@ -29,7 +29,7 @@ type Mass = { id?: string; parish_id: string; mass_date: string; mass_time_id: s
 type Availability = { person_id: string; mass_date: string; mass_time_id: string | null; status: "available" | "unavailable" | "pending" };
 type AssignmentMap = Record<string, string[]>;
 type DailyReading = { reference: string | null; text: string };
-type DailyReadings = { firstReading: DailyReading | null; psalm: DailyReading | null; secondReading: DailyReading | null; gospel: DailyReading | null; sourceUrl: string; diocesanSourceUrl: string };
+type DailyReadings = { firstReading: DailyReading | null; psalm: DailyReading | null; secondReading: DailyReading | null; gospel: DailyReading | null; source: "CEM" | "EWTN"; sourceUrl: string; diocesanSourceUrl: string; liturgicalColor: string | null };
 
 const parishId = "00000000-0000-0000-0000-000000000001";
 const blankSettings: SettingsRow = { women_clothing: "", men_clothing: "", general_clothing: "", default_notes: "", allow_multiple_services: false };
@@ -274,6 +274,7 @@ function Commissions(props: { role?: string; path: string; masses: Mass[]; mass:
       .then((data: DailyReadings) => {
         if (!data.firstReading || !data.psalm || !data.gospel) throw new Error("Incomplete daily readings");
         setDailyReadings(data);
+        if (data.liturgicalColor) setLiturgicalColor(data.liturgicalColor.toUpperCase());
         setReadingsStatus("ready");
       })
       .catch(() => { if (!controller.signal.aborted) setReadingsStatus("error"); });
@@ -367,9 +368,9 @@ function DailyReadingsPanel({ date, readings, status }: { date: string; readings
       <DailyReadingBlock title="Evangelio" reading={readings.gospel} />
       <div className="flex flex-wrap gap-x-4 gap-y-2 border-t pt-3 text-sm">
         <a className="font-semibold text-[#1d4f7a] underline" href={readings.diocesanSourceUrl} target="_blank" rel="noreferrer">Evangelio del Día — Arquidiócesis de Tijuana</a>
-        <a className="font-semibold text-[#1d4f7a] underline" href={readings.sourceUrl} target="_blank" rel="noreferrer">Textos de las lecturas — EWTN</a>
+        <a className="font-semibold text-[#1d4f7a] underline" href={readings.sourceUrl} target="_blank" rel="noreferrer">Textos de las lecturas — {readings.source}</a>
       </div>
-      <p className="text-xs text-slate-500">La Arquidiócesis enlaza su sección «Evangelio del Día» a Catholic.net. EWTN proporciona aquí los textos de las lecturas disponibles para la fecha.</p>
+      <p className="text-xs text-slate-500">Se consulta primero el Misal diario de la CEM para el calendario litúrgico de México; EWTN queda como respaldo si la fecha o las lecturas no están disponibles en la CEM. El color también se toma de la CEM cuando está publicado.</p>
     </div>}
   </section>;
 }
