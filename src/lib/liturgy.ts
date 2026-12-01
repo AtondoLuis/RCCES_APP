@@ -21,12 +21,12 @@ export function getLiturgicalColor(date: string): string | null {
   if (!isLiturgicalDate(date)) return null;
   const year = Number(date.slice(0, 4));
   const calendarFor = (Romcal as unknown as {
-    calendarFor: (options: { year: number; country: string; locale: string }) => Array<{
+    calendarFor: (options: { year: number; country: string; locale: string }, skipIsoConversion?: boolean) => Array<{
       moment: { format: (pattern: string) => string };
       data?: { meta?: { liturgicalColor?: string | { key?: string } } };
     }>;
   }).calendarFor;
-  const day = calendarFor({ year, country: "mexico", locale: "es" })
+  const day = calendarFor({ year, country: "mexico", locale: "es" }, true)
     .find((entry) => entry.moment.format("YYYY-MM-DD") === date);
   const color = day?.data?.meta?.liturgicalColor;
   if (typeof color === "string") return color.toUpperCase();
