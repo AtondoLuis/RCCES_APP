@@ -107,7 +107,7 @@ export function parseEwtnLiturgy(html: string, date: string): LiturgicalDay {
   };
 }
 
-export type DailyReading = { reference: string | null; text: string; refrain?: string };
+export type DailyReading = { reference: string | null; text: string; refrain?: string; ending?: string };
 export type DailyReadings = {
   firstReading: DailyReading | null;
   psalm: DailyReading | null;
@@ -179,8 +179,11 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
   for (const key of ["firstReading", "psalm", "secondReading", "gospel"] as const) {
     const item = values[key];
     if (item && item.parts.length) {
-      let text = item.parts.join("\n\n").slice(0, 16000);
-      const reading: DailyReading = { reference: item.reference, text };
+      let paragraphs = item.parts.join("\n\n").split(/\n\n+/);
+      const endingIndex = paragraphs.findIndex((paragraph) => /^PALABRA (?:DEL SEÑOR|DE DIOS)\\b/i.test(paragraph.trim()));
+      const ending = endingIndex >= 0 ? paragraphs.splice(endingIndex, 1)[0].trim() : undefined;
+      let text = paragraphs.join("\n\n").slice(0, 16000);
+      const reading: DailyReading = { reference: item.reference, text, ...(ending ? { ending } : {}) };
       if (key === "psalm") {
         const paragraphs = text.split(/\n\n+/);
         const refrainIndex = paragraphs.findIndex((paragraph) => /^R\.\s*\S/i.test(paragraph.trim()));
@@ -220,15 +223,17 @@ function cemSection(lines: string[], label: RegExp, nextLabels: RegExp[]): Daily
   const start = lines.findIndex((line) => label.test(line.trim()));
   if (start < 0) return null;
   let end = lines.length;
+  let ending: string | undefined;
   for (let index = start + 1; index < lines.length; index += 1) {
     const line = lines[index].trim();
     if (nextLabels.some((next) => next.test(line))) {
       end = index;
       break;
     }
-    // End each reading before its proclamation response. CEM appends the whole Mass after the Gospel.
+    // Keep the response line with the reading, while preventing the rest of the Mass from leaking in.
     if (/^PALABRA DEL SEÑOR\b/i.test(line) || /^PALABRA DE DIOS\b/i.test(line)) {
       end = index;
+      ending = line;
       break;
     }
   }
@@ -245,7 +250,7 @@ function cemSection(lines: string[], label: RegExp, nextLabels: RegExp[]): Daily
     }
   }
   const text = textLines.join("\n\n").trim();
-  return text ? { reference, text: text.slice(0, 16000), ...(refrain ? { refrain } : {}) } : null;
+  return text ? { reference, text: text.slice(0, 16000), ...(refrain ? { refrain } : {}), ...(ending ? { ending } : {}) } : null;
 }
 export function parseCemMisalReadings(html: string, date: string): DailyReadings {
   const lines = cemTextLines(html);
