@@ -1,6 +1,6 @@
 ﻿import { load } from "cheerio";
 
-import { Seasons } from "romcal";
+import { Calendar, Seasons } from "romcal";
 
 export type LiturgicalDay = {
   celebration: string;
@@ -14,6 +14,19 @@ export function isLiturgicalDate(date: string): boolean {
     && Number(date.slice(0, 4)) >= 1900
     && Number.isFinite(Date.parse(`${date}T12:00:00Z`))
     && new Date(`${date}T12:00:00Z`).toISOString().slice(0, 10) === date;
+}
+
+export function getLiturgicalColor(date: string): string | null {
+  if (!isLiturgicalDate(date)) return null;
+  const year = Number(date.slice(0, 4));
+  const day = Calendar.calendarFor({ year, country: "mexico", locale: "es" })
+    .find((entry) => entry.moment.format("YYYY-MM-DD") === date);
+  const color = day?.data?.meta?.liturgicalColor;
+  if (typeof color === "string") return color.toUpperCase();
+  if (color && typeof color === "object" && "key" in color && typeof color.key === "string") {
+    return color.key.toUpperCase();
+  }
+  return null;
 }
 
 const weekdays = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
