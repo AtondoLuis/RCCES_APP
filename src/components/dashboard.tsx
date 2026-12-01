@@ -345,7 +345,7 @@ function Commissions(props: { role?: string; path: string; masses: Mass[]; mass:
       {props.canEdit && <div className="mt-5 flex flex-wrap gap-2"><button onClick={props.onSave} className="inline-flex min-h-11 items-center gap-2 rounded-lg primary bg-[#13263d] px-4 text-sm font-bold text-white"><Save size={17}/> Guardar</button><button onClick={props.onDuplicate} className="inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 text-sm font-bold"><Copy size={17}/> Duplicar</button><button type="button" className="button-link border bg-white" onClick={() => { const panel = document.getElementById("preview-accordion") as HTMLDetailsElement | null; if (panel) { panel.open = true; panel.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>Preview</button></div>}
     </details>}
     {previewOnly && <div className="mb-4 flex flex-wrap gap-2">{props.canEdit && <><Link className="button-link primary" href={`/comisiones/${props.mass.id}/editar`}>Editar</Link><button onClick={props.onDuplicate}><Copy size={17}/> Duplicar</button></>}<Link className="button-link border bg-white" href={`/comisiones/${props.mass.id}/preview`}>Preview</Link></div>}
-    <details id="preview-accordion" className="card-panel p-5"><summary className="cursor-pointer list-none text-xl font-bold">Preview</summary><div className="mt-4"><WhatsAppScheduleImage {...props} liturgicalColor={liturgicalColor} dailyReadings={dailyReadings} readingsStatus={readingsStatus} /></div></details>
+    <details id="preview-accordion" className="card-panel p-5"><summary className="cursor-pointer list-none text-xl font-bold">Preview</summary><div className="mt-4"><WhatsAppScheduleImage {...props} liturgicalColor={liturgicalColor} /></div></details>
     <details className="card-panel p-5"><summary className="cursor-pointer list-none text-xl font-bold">Lecturas y Evangelio</summary><div className="mt-4"><DailyReadingsPanel date={props.mass.mass_date} readings={dailyReadings} status={readingsStatus} parishName={props.parish.name} /></div></details>
   </div>;
 }
@@ -380,6 +380,7 @@ function DailyReadingBlock({ title, reading, date, parishName }: { title: string
   const imageRef = useRef<HTMLDivElement>(null);
   const [sharing, setSharing] = useState(false);
   if (!reading) return null;
+  const currentReading = reading;
   async function shareReading() {
     if (!imageRef.current || sharing) return;
     setSharing(true);
@@ -390,7 +391,7 @@ function DailyReadingBlock({ title, reading, date, parishName }: { title: string
       const dataUrl = await toPng(target, { pixelRatio: 2, backgroundColor: "#ffffff", width: target.scrollWidth, height: target.scrollHeight });
       const blob = await (await fetch(dataUrl)).blob();
       const file = new File([blob], `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${date}.png`, { type: "image/png" });
-      const message = `${title} · ${formatDate(date)}\n${parishName}${reading.reference ? `\n${reading.reference}` : ""}`;
+      const message = `${title} · ${formatDate(date)}\n${parishName}${currentReading.reference ? `\n${currentReading.reference}` : ""}`;
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ title: `${title} · ${formatDate(date)}`, text: message, files: [file] });
       } else {
@@ -412,8 +413,8 @@ function DailyReadingBlock({ title, reading, date, parishName }: { title: string
       <p className="text-center text-sm font-bold uppercase tracking-wide text-[#b18b4a]">{parishName}</p>
       <h3 className="mt-3 text-center text-2xl font-black text-[#13263d] sm:text-3xl">{title}</h3>
       <p className="mt-2 text-center text-base font-semibold text-slate-600 sm:text-lg">{formatDate(date)}</p>
-      {reading.reference && <p className="mt-6 border-y border-slate-200 py-3 text-center text-lg font-bold text-[#13263d] sm:text-xl">{reading.reference}</p>}
-      <p className="mt-6 whitespace-pre-line text-xl leading-9 text-slate-800 sm:text-2xl sm:leading-10">{reading.text}</p>
+      {currentReading.reference && <p className="mt-6 border-y border-slate-200 py-3 text-center text-lg font-bold text-[#13263d] sm:text-xl">{currentReading.reference}</p>}
+      <p className="mt-6 whitespace-pre-line text-xl leading-9 text-slate-800 sm:text-2xl sm:leading-10">{currentReading.text}</p>
       <p className="mt-8 border-t border-slate-200 pt-4 text-center text-sm font-semibold text-slate-500">RCCES · Lecturas del día</p>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-slate-50 p-3">
