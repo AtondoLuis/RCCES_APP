@@ -113,8 +113,10 @@ export type DailyReadings = {
   psalm: DailyReading | null;
   secondReading: DailyReading | null;
   gospel: DailyReading | null;
+  source: "CEM" | "EWTN";
   sourceUrl: string;
   diocesanSourceUrl: string;
+  liturgicalColor: string | null;
 };
 
 function readingSectionKey(value: string): keyof Pick<DailyReadings, "firstReading" | "psalm" | "secondReading" | "gospel"> | null {
@@ -146,8 +148,10 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
     psalm: null,
     secondReading: null,
     gospel: null,
+    source: "EWTN",
     sourceUrl,
     diocesanSourceUrl: "https://iglesiatijuana.org/web/",
+    liturgicalColor: getLiturgicalColor(date),
   };
   const main = $("main").first();
   const root = main.length ? main : $("body");
@@ -184,8 +188,107 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
   return result;
 }
 
+const CEM_MISAL_URL = "https://sistemas.cem.org.mx/Controller/Misal/get_misal.php";
+
+function cemTextLines(html: string): string[] {
+  const normalizedHtml = html
+    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+    .replace(/<br\b[^>]*>/gi, "\n")
+    .replace(/<\/(?:p|div|h[1-6]|li|article|section|tr|td|main|header|footer|ul|ol)>/gi, "\n");
+  return load("<body>" + normalizedHtml + "</body>").text()
+    .replace(/\u00a0/g, " ")
+    .replace(/\r/g, "")
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+function cemSection(lines: string[], label: RegExp, nextLabels: RegExp[]): DailyReading | null {
+  const start = lines.findIndex((line) => label.test(line.trim()));
+  if (start < 0) return null;
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (nextLabels.some((next) => next.test(lines[index].trim()))) {
+      end = index;
+      break;
+    }
+    if (/^PALABRA DEL SEÑOR\.?$/i.test(lines[index].trim()) && label.source.includes("EVANGELIO")) {
+      end = index + 1;
+      break;
+    }
+    if (/^PALABRA DE DIOS\.?$/i.test(lines[index].trim()) && !label.source.includes("SALMO") && !label.source.includes("EVANGELIO")) {
+      end = index + 1;
+      break;
+    }
+  }
+  const sectionLines = lines.slice(start + 1, end);
+  const referenceIndex = sectionLines.findIndex((line) => /^(?:Del|De la|De los|De las|Del santo|Del libro|Del salmo)\b/i.test(line));
+  const reference = referenceIndex >= 0 ? sectionLines[referenceIndex] : null;
+  const textLines = sectionLines.filter((_, index) => index !== referenceIndex);
+  const text = textLines.join("\n\n").trim();
+  return text ? { reference, text: text.slice(0, 16000) } : null;
+}
+
+export function parseCemMisalReadings(html: string, date: string): DailyReadings {
+  const lines = cemTextLines(html);
+  const dateMarker = date + " 00:00:00";
+  const markerIndex = lines.findIndex((line) => line.includes(dateMarker));
+  if (markerIndex < 0) throw new Error("Date not available in CEM Misal");
+
+  let endIndex = lines.length;
+  for (let index = markerIndex + 1; index < lines.length; index += 1) {
+    if (/\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}.*\d{4}-\d{2}-\d{2}\s+00:00:00/.test(lines[index])) {
+      endIndex = index;
+      break;
+    }
+  }
+  const block = lines.slice(markerIndex, endIndex);
+  const firstLabel = /^PRIMERA LECTURA$/i;
+  const psalmLabel = /^SALMO RESPONSORIAL$/i;
+  const secondLabel = /^SEGUNDA LECTURA$/i;
+  const gospelLabel = /^EVANGELIO$/i;
+  const readingLabels = [firstLabel, psalmLabel, secondLabel, gospelLabel];
+  const readings: DailyReadings = {
+    firstReading: cemSection(block, firstLabel, [psalmLabel, secondLabel, gospelLabel]),
+    psalm: cemSection(block, psalmLabel, [secondLabel, gospelLabel, /^ACLAMACIÓN ANTES DEL EVANGELIO$/i]),
+    secondReading: cemSection(block, secondLabel, [gospelLabel]),
+    gospel: cemSection(block, gospelLabel, readingLabels.filter((label) => label !== gospelLabel).concat([/^ORACIÓN DE LOS FIELES$/i, /^LITURGIA EUCARÍSTICA$/i])),
+    source: "CEM",
+    sourceUrl: CEM_MISAL_URL,
+    diocesanSourceUrl: "https://iglesiatijuana.org/web/",
+    liturgicalColor: null,
+  };
+  const rankAndColor = block.slice(0, 14).join(" ");
+  const color = rankAndColor.match(/(?:Solemnidad|Fiesta|Memoria(?: obligatoria)?|Feria)\.?\s*(Blanco|Rojo|Verde|Morado|Rosa|Negro)/i)?.[1];
+  const colors: Record<string, string> = { blanco: "WHITE", rojo: "RED", verde: "GREEN", morado: "PURPLE", rosa: "ROSE", negro: "BLACK" };
+  if (color) readings.liturgicalColor = colors[color.toLowerCase()] ?? null;
+
+  if (!readings.firstReading || !readings.psalm || !readings.gospel) {
+    throw new Error("Incomplete daily readings from CEM Misal");
+  }
+  return readings;
+}
+
 export async function getDailyReadings(date: string): Promise<DailyReadings> {
-  const response = await fetch(`https://www.ewtn.com/es/lecturas/${date}`, {
+  try {
+    const cemResponse = await fetch(CEM_MISAL_URL, {
+      headers: { Accept: "text/html" },
+      signal: AbortSignal.timeout(10000),
+      next: { revalidate: 3600 },
+    });
+    if (cemResponse.ok) {
+      try {
+        return parseCemMisalReadings(await cemResponse.text(), date);
+      } catch {
+        // Some dates are not available in the current CEM Misal response; use EWTN below.
+      }
+    }
+  } catch {
+    // Keep the readings available from the fallback source if CEM is temporarily unreachable.
+  }
+
+  const response = await fetch("https://www.ewtn.com/es/lecturas/" + date, {
     headers: { Accept: "text/html" },
     signal: AbortSignal.timeout(10000),
     next: { revalidate: 86400 },
