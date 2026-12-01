@@ -116,7 +116,7 @@ export type DailyReadings = {
 };
 
 function readingSectionKey(value: string): keyof Pick<DailyReadings, "firstReading" | "psalm" | "secondReading" | "gospel"> | null {
-  const normalized = value.replace(/\\s+/g, " ").trim().toLocaleLowerCase("es");
+  const normalized = value.replace(/\s+/g, " ").trim().toLocaleLowerCase("es");
   if (/^(primera lectura|lectura 1)$/.test(normalized)) return "firstReading";
   if (/^(segunda lectura|lectura 2)$/.test(normalized)) return "secondReading";
   if (/^(salmo(?: responsorial)?)$/.test(normalized)) return "psalm";
@@ -147,12 +147,14 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
     sourceUrl,
     diocesanSourceUrl: "https://iglesiatijuana.org/web/",
   };
-  const main = $("main").first();\n  const root = main.length ? main : $("body");\n  const blocks = root.find("h1,h2,h3,h4,h5,p,li").toArray();
+  const main = $("main").first();
+  const root = main.length ? main : $("body");
+  const blocks = root.find("h1,h2,h3,h4,h5,p,li").toArray();
   let active: keyof Pick<DailyReadings, "firstReading" | "psalm" | "secondReading" | "gospel"> | null = null;
   const values: Record<string, { reference: string | null; parts: string[] }> = {};
   for (const block of blocks) {
     const node = $(block);
-    const text = node.text().replace(/\\s+/g, " ").trim();
+    const text = node.text().replace(/\s+/g, " ").trim();
     if (!text) continue;
     if (/^h[1-5]$/.test(block.tagName.toLowerCase())) {
       const key = readingSectionKey(text);
@@ -161,7 +163,7 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
         values[key] ??= { reference: null, parts: [] };
         continue;
       }
-      if (active && !values[active]?.reference && /\\d/.test(text) && text.length < 120) {
+      if (active && !values[active]?.reference && /\d/.test(text) && text.length < 120) {
         values[active].reference = text;
       }
       continue;
@@ -171,7 +173,7 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
   for (const key of ["firstReading", "psalm", "secondReading", "gospel"] as const) {
     const item = values[key];
     if (item && item.parts.length) {
-      result[key] = { reference: item.reference, text: item.parts.join("\\n\\n").slice(0, 16000) };
+      result[key] = { reference: item.reference, text: item.parts.join("\n\n").slice(0, 16000) };
     }
   }
   if (!result.firstReading || !result.psalm || !result.gospel) {
