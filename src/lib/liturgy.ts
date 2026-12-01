@@ -147,7 +147,7 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
     sourceUrl,
     diocesanSourceUrl: "https://iglesiatijuana.org/web/",
   };
-  const blocks = $("main").first().find("h1,h2,h3,h4,h5,p").toArray();
+  const main = $("main").first();\n  const root = main.length ? main : $("body");\n  const blocks = root.find("h1,h2,h3,h4,h5,p,li").toArray();
   let active: keyof Pick<DailyReadings, "firstReading" | "psalm" | "secondReading" | "gospel"> | null = null;
   const values: Record<string, { reference: string | null; parts: string[] }> = {};
   for (const block of blocks) {
