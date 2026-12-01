@@ -22,13 +22,14 @@ export function getLiturgicalColor(date: string): string | null {
   const year = Number(date.slice(0, 4));
   const calendarFor = (Romcal as unknown as {
     calendarFor: (options: { year: number; country: string; locale: string }, skipIsoConversion?: boolean) => Array<{
+      key: string;
       moment: { format: (pattern: string) => string };
       data?: { meta?: { liturgicalColor?: string | { key?: string } } };
     }>;
   }).calendarFor;
   const day = calendarFor({ year, country: "mexico", locale: "es" }, true)
     .find((entry) => entry.moment.format("YYYY-MM-DD") === date);
-  const color = day?.data?.meta?.liturgicalColor;
+  // Romcal 1.3.0 marks the Feast of Saint Andrew as white; the Roman liturgical norm is red for apostles.\n  if (day?.key === "saintAndrewTheApostle") return "RED";\n  const color = day?.data?.meta?.liturgicalColor;
   if (typeof color === "string") return color.toUpperCase();
   if (color && typeof color === "object" && "key" in color && typeof color.key === "string") {
     return color.key.toUpperCase();
@@ -102,6 +103,91 @@ export function parseEwtnLiturgy(html: string, date: string): LiturgicalDay {
     source: "EWTN",
     sourceUrl,
   };
+}
+
+export type DailyReading = { reference: string | null; text: string };
+export type DailyReadings = {
+  firstReading: DailyReading | null;
+  psalm: DailyReading | null;
+  secondReading: DailyReading | null;
+  gospel: DailyReading | null;
+  sourceUrl: string;
+  diocesanSourceUrl: string;
+};
+
+function readingSectionKey(value: string): keyof Pick<DailyReadings, "firstReading" | "psalm" | "secondReading" | "gospel"> | null {
+  const normalized = value.replace(/\\s+/g, " ").trim().toLocaleLowerCase("es");
+  if (/^(primera lectura|lectura 1)$/.test(normalized)) return "firstReading";
+  if (/^(segunda lectura|lectura 2)$/.test(normalized)) return "secondReading";
+  if (/^(salmo(?: responsorial)?)$/.test(normalized)) return "psalm";
+  if (/^evangelio$/.test(normalized)) return "gospel";
+  return null;
+}
+
+export function parseEwtnReadings(html: string, date: string): DailyReadings {
+  const $ = load(html);
+  const sourceUrl = `https://www.ewtn.com/es/lecturas/${date}`;
+  const canonical = $('link[rel="canonical"]').attr("href");
+  if (canonical) {
+    try {
+      const canonicalUrl = new URL(canonical);
+      if (!canonicalUrl.hostname.endsWith("ewtn.com") || !canonicalUrl.pathname.endsWith(date)) {
+        throw new Error("Liturgical date mismatch");
+      }
+    } catch {
+      throw new Error("Invalid EWTN canonical URL");
+    }
+  }
+
+  const result: DailyReadings = {
+    firstReading: null,
+    psalm: null,
+    secondReading: null,
+    gospel: null,
+    sourceUrl,
+    diocesanSourceUrl: "https://iglesiatijuana.org/web/",
+  };
+  const blocks = $("main").first().find("h1,h2,h3,h4,h5,p").toArray();
+  let active: keyof Pick<DailyReadings, "firstReading" | "psalm" | "secondReading" | "gospel"> | null = null;
+  const values: Record<string, { reference: string | null; parts: string[] }> = {};
+  for (const block of blocks) {
+    const node = $(block);
+    const text = node.text().replace(/\\s+/g, " ").trim();
+    if (!text) continue;
+    if (/^h[1-5]$/.test(block.tagName.toLowerCase())) {
+      const key = readingSectionKey(text);
+      if (key) {
+        active = key;
+        values[key] ??= { reference: null, parts: [] };
+        continue;
+      }
+      if (active && !values[active]?.reference && /\\d/.test(text) && text.length < 120) {
+        values[active].reference = text;
+      }
+      continue;
+    }
+    if (active) values[active].parts.push(text);
+  }
+  for (const key of ["firstReading", "psalm", "secondReading", "gospel"] as const) {
+    const item = values[key];
+    if (item && item.parts.length) {
+      result[key] = { reference: item.reference, text: item.parts.join("\\n\\n").slice(0, 16000) };
+    }
+  }
+  if (!result.firstReading || !result.psalm || !result.gospel) {
+    throw new Error("Incomplete daily readings from EWTN");
+  }
+  return result;
+}
+
+export async function getDailyReadings(date: string): Promise<DailyReadings> {
+  const response = await fetch(`https://www.ewtn.com/es/lecturas/${date}`, {
+    headers: { Accept: "text/html" },
+    signal: AbortSignal.timeout(10000),
+    next: { revalidate: 86400 },
+  });
+  if (!response.ok) throw new Error("Liturgical readings unavailable");
+  return parseEwtnReadings(await response.text(), date);
 }
 
 export async function getLiturgy(date: string): Promise<LiturgicalDay> {
