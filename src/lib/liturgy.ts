@@ -238,7 +238,7 @@ function cemSection(lines: string[], label: RegExp, nextLabels: RegExp[]): Daily
   let textLines = sectionLines.filter((_, index) => index !== referenceIndex);
   let refrain: string | undefined;
   if (label.source.includes("SALMO")) {
-    const refrainIndex = textLines.findIndex((line) => /^R\.\s*\\S/i.test(line));
+    const refrainIndex = textLines.findIndex((line) => /^R\.\s*\S/i.test(line));
     if (refrainIndex >= 0) {
       refrain = textLines[refrainIndex].trim().replace(/^R\.\s*/i, "");
       textLines = textLines.filter((_, index) => index !== refrainIndex);
