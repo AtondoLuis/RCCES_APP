@@ -181,7 +181,8 @@ export function parseEwtnReadings(html: string, date: string): DailyReadings {
     if (item && item.parts.length) {
       let paragraphs = item.parts.join("\n\n").split(/\n\n+/);
       const endingIndex = paragraphs.findIndex((paragraph) => /^PALABRA (?:DEL SEÑOR|DE DIOS)\b/i.test(paragraph.trim()));
-      const ending = endingIndex >= 0 ? paragraphs.splice(endingIndex).join(" ").trim() : undefined;
+      const ending = endingIndex >= 0 ? paragraphs[endingIndex].trim() : undefined;
+      if (endingIndex >= 0) paragraphs = paragraphs.slice(0, endingIndex);
       let text = paragraphs.join("\n\n").slice(0, 16000);
       const reading: DailyReading = { reference: item.reference, text, ...(ending ? { ending } : {}) };
       if (key === "psalm") {
