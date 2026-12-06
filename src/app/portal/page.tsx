@@ -34,7 +34,7 @@ export default function PortalPage() {
   const [saved, setSaved] = useState("");
   const [dailyReadings, setDailyReadings] = useState<DailyReadings | null>(null);
   const [readingsStatus, setReadingsStatus] = useState<"loading" | "ready" | "error">("loading");
-  const today = todayInTijuana();
+  const [today, setToday] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -90,7 +90,10 @@ export default function PortalPage() {
     return () => { active = false; };
   }, [supabase]);
 
+  useEffect(() => { setToday(todayInTijuana()); }, []);
+
   useEffect(() => {
+    if (!today) return;
     const controller = new AbortController();
     setReadingsStatus("loading");
     setDailyReadings(null);
@@ -122,6 +125,7 @@ export default function PortalPage() {
 
   if (busy) return <ModuleShell><p role="status" className="card-panel p-6">Cargando tu portal...</p></ModuleShell>;
   if (!data) return <ModuleShell><section className="card-panel p-6"><h1 className="mb-3 text-2xl font-bold">Portal del servidor</h1><p role="alert" className="text-red-700">{error || "No se pudo cargar el portal."}</p></section></ModuleShell>;
+  if (!today) return <ModuleShell><p role="status" className="card-panel p-6">Cargando la fecha local...</p></ModuleShell>;
 
   const { person, profile } = data;
   const notices = data.notices;
