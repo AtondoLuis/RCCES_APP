@@ -164,12 +164,12 @@ export default function PortalPage() {
       <p className="mt-2 text-sm text-slate-200">Consulta aquí tus comisiones, avisos, asistencias y aportaciones.</p>
     </header>
     <nav aria-label="Secciones del portal" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-      {[["#inicio", "Inicio"], ["#cumpleanos", "Cumpleaños"], ["#comisiones", "Mis comisiones"], ["#avisos", "Avisos"], ["#asistencias", "Mis asistencias"], ["#aportaciones", "Mis aportaciones"], ["#perfil", "Mi perfil"]].map(([href, label]) => <Link className="rounded-lg border bg-white p-3 text-center text-sm font-bold text-[#13263d] shadow-sm" key={href} href={href}>{label}</Link>)}
+      {[["#inicio", "Inicio"], ["#lecturas", "Lecturas"], ["#cumpleanos", "Cumpleaños"], ["#comisiones", "Mis comisiones"], ["#avisos", "Avisos"], ["#asistencias", "Mis asistencias"], ["#aportaciones", "Mis aportaciones"], ["#perfil", "Mi perfil"]].map(([href, label]) => <Link className="rounded-lg border bg-white p-3 text-center text-sm font-bold text-[#13263d] shadow-sm" key={href} href={href}>{label}</Link>)}
     </nav>
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
     {saved && <p role="status" className="text-sm font-semibold text-emerald-800">{saved}</p>}
 
-    <details className="card-panel scroll-mt-24 p-4 sm:p-6">
+    <details id="lecturas" className="card-panel scroll-mt-24 p-4 sm:p-6">
       <summary className="cursor-pointer list-none text-xl font-bold">Lecturas y Evangelio de hoy</summary>
       <div className="mt-4 space-y-4">
         <p className="text-sm text-slate-600">{new Intl.DateTimeFormat("es-MX", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${today}T00:00:00.000Z`))}</p>
@@ -186,7 +186,7 @@ export default function PortalPage() {
             let body = reading.text;
             let refrain = title === "Salmo responsorial" ? reading.refrain?.trim() ?? "" : "";
             if (title === "Salmo responsorial") {
-              const match = body.match(/(?:^|\\n)\\s*R\\.\\s*([^\\n]+)/i);
+              const match = body.match(/(?:^|\n)\s*R\.\s*([^\n]+)/i);
               if (match) { if (!refrain) refrain = match[1].trim(); body = body.replace(match[0], "").trim(); }
             }
             return <article className="rounded-lg border bg-white p-4" key={title}>
