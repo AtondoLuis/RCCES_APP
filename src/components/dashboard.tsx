@@ -332,6 +332,7 @@ function Commissions(props: { role?: string; path: string; masses: Mass[]; mass:
   }
   const previewOnly = props.path.endsWith("/preview") || (props.path !== "/comisiones/nueva" && /^\/comisiones\/[^/]+$/.test(props.path));
   const statusActions = <div className="mb-4 flex flex-wrap items-center gap-2"><StatusBadge status={props.mass.status}/>{props.canManage && <>{!props.canEdit && <button onClick={props.onUnlock}>{props.mass.status === "finished" ? "Editar de todos modos" : "Modificar comisión"}</button>}{statusTransitions(props.mass.status, props.role ?? "ADMIN").map((status) => <button key={status} onClick={() => props.onStatusChange?.(status)}>{status === "published" ? "Confirmar comisión" : status === "finished" ? "Marcar como realizada" : status === "cancelled" ? "Cancelar" : props.mass.status === "cancelled" ? "Reactivar como borrador" : props.mass.status === "finished" ? "Reabrir" : "Volver a borrador"}</button>)}</>}</div>;
+  if (props.role === "SERVIDOR") return <div className="mx-auto max-w-[780px]"><WhatsAppScheduleImage {...props} liturgicalColor={liturgicalColor} /></div>;
   return <div className={previewOnly ? "mx-auto max-w-[780px] space-y-4" : "flex flex-col gap-5"}>
     {previewOnly && <div className="col-span-full">{statusActions}</div>}
     {!previewOnly && <details className="card-panel p-5"><summary className="cursor-pointer list-none text-xl font-bold">{props.mass.id ? "Crear o editar comisión" : "Crear comisión"} <span className="ml-2 text-sm font-normal text-slate-500">{props.saved}</span></summary>
