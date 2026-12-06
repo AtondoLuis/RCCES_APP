@@ -194,7 +194,10 @@ export default function PortalPage() {
     const fundraisingEvent = Array.isArray(participant.fundraising_events) ? participant.fundraising_events[0] ?? null : participant.fundraising_events;
     return { ...participant, fundraisingEvent, paid, due: Math.max(0, Number(participant.required_amount) - paid), payments };
   });
-  const unreadCount = notices.filter((notice) => !notice.announcement_reads.length).length;
+  const isCurrentNotice = (notice: { expires_at: string | null }) => !notice.expires_at || notice.expires_at.slice(0, 10) >= today;
+  const activeNotices = notices.filter(isCurrentNotice);
+  const pastNotices = notices.filter((notice) => !isCurrentNotice(notice)).sort((a, b) => b.published_at.localeCompare(a.published_at)).slice(0, 5);
+  const unreadCount = activeNotices.filter((notice) => !notice.announcement_reads.length).length;
   const personName = person.display_name || `${person.first_name} ${person.last_name}`.trim();
 
   return <ModuleShell><section className="space-y-5">
@@ -284,12 +287,14 @@ export default function PortalPage() {
 
     <section id="avisos" className="card-panel scroll-mt-24 p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">Avisos y actividades</h2>{unreadCount > 0 && <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-900">{unreadCount} sin leer</span>}</div>
-      {!notices.length ? <p className="text-slate-600">No hay avisos publicados para ti.</p> : <div className="space-y-3">{notices.map((notice) => <article className={`rounded-lg border p-4 ${notice.announcement_reads.length ? "bg-white" : "border-amber-300 bg-amber-50"}`} key={notice.id}>
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-bold uppercase text-slate-500">{notice.priority} · {notice.published_at ? new Date(notice.published_at).toLocaleDateString("es-MX") : ""}</p><h3 className="mt-1 text-lg font-bold">{notice.title}</h3></div>{!notice.announcement_reads.length && <button className="border bg-white" onClick={() => void markAsRead(notice.id)}>Marcar leído</button>}</div>
-        <p className="mt-2 whitespace-pre-wrap text-sm">{notice.description}</p>
-        {notice.expires_at && <p className="mt-2 text-xs text-slate-500">Vence: {new Date(notice.expires_at).toLocaleDateString("es-MX")}</p>}
-        {notice.activity_id && <a className="mt-2 inline-block font-semibold text-[#13263d] underline" href="#asistencias">Ver actividades relacionadas</a>}
-      </article>)}</div>}
+      <details open className="rounded-lg border p-3">
+        <summary className="cursor-pointer font-semibold">Avisos actuales ({activeNotices.length})</summary>
+        {!activeNotices.length ? <p className="mt-3 text-sm text-slate-600">No hay avisos actuales.</p> : <div className="mt-3 space-y-3">{activeNotices.map((notice) => <NoticeCard key={notice.id} notice={notice} isRead={notice.announcement_reads.length > 0} onMarkRead={notice.announcement_reads.length ? undefined : () => void markAsRead(notice.id)} relatedHref={notice.activity_id ? "#asistencias" : undefined} />)}</div>}
+      </details>
+      <details className="mt-3 rounded-lg border p-3">
+        <summary className="cursor-pointer font-semibold">Avisos pasados ({pastNotices.length})</summary>
+        {!pastNotices.length ? <p className="mt-3 text-sm text-slate-600">No hay avisos pasados.</p> : <div className="mt-3 space-y-3">{pastNotices.map((notice) => <NoticeCard key={notice.id} notice={notice} isRead={notice.announcement_reads.length > 0} onMarkRead={notice.announcement_reads.length ? undefined : () => void markAsRead(notice.id)} relatedHref={notice.activity_id ? "#asistencias" : undefined} />)}</div>}
+      </details>
       <h3 className="mt-6 font-bold">Próximas actividades</h3>
       {!upcomingActivities.length ? <p className="mt-2 text-sm text-slate-600">No tienes actividades próximas convocadas.</p> : <ul className="mt-2 divide-y">{upcomingActivities.map((activity) => <li className="py-2" key={activity.id}><b>{activity.name}</b> · {activity.activity_date} · {activity.start_time.slice(0, 5)}</li>)}</ul>}
     </section>
@@ -334,6 +339,9 @@ function AdminPortalView({ data, today, readings, readingsStatus }: { data: Admi
     && (data.times.find((time) => time.id === commission.mass_time_id)?.time.slice(0, 5) ?? "") >= localTime));
   const activities = data.activities.filter((activity) => activity.activity_date > today
     || (activity.activity_date === today && activity.start_time.slice(0, 5) >= localTime));
+  const isCurrentNotice = (notice: PublicNotice) => !notice.expires_at || notice.expires_at.slice(0, 10) >= today;
+  const activeNotices = data.notices.filter(isCurrentNotice);
+  const pastNotices = data.notices.filter((notice) => !isCurrentNotice(notice)).sort((a, b) => b.published_at.localeCompare(a.published_at)).slice(0, 5);
   const dateLabel = (date: string) => new Intl.DateTimeFormat("es-MX", { dateStyle: "long", timeZone: "America/Tijuana" }).format(new Date(date + "T12:00:00"));
   return <ModuleShell><section className="space-y-5">
     <header className="card-panel bg-[#13263d] p-5 text-white sm:p-7">
@@ -388,13 +396,29 @@ function AdminPortalView({ data, today, readings, readingsStatus }: { data: Admi
       {!commissions.length ? <p className="text-sm text-slate-600">No hay comisiones próximas publicadas.</p> : <ul className="divide-y">{commissions.map((commission) => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={commission.id}><div><b>{commission.title}</b><p className="text-sm text-slate-600">{dateLabel(commission.mass_date)} · {data.times.find((time) => time.id === commission.mass_time_id)?.name ?? ""}</p></div><Link className="font-semibold text-[#1d4f7a] underline" href={"/comisiones/" + commission.id + "/preview"}>Ver preview</Link></li>)}</ul>}
     </section>
     <section id="avisos" className="card-panel scroll-mt-24 p-4 sm:p-6">
-      <h2 className="mb-3 text-xl font-bold">Avisos publicados</h2>
-      {!data.notices.length ? <p className="text-sm text-slate-600">No hay avisos publicados.</p> : <div className="space-y-3">{data.notices.map((notice) => <article className="rounded-lg border p-4" key={notice.id}><p className="text-xs font-bold uppercase text-slate-500">{notice.priority} · {notice.published_at ? new Date(notice.published_at).toLocaleDateString("es-MX") : ""}</p><h3 className="mt-1 text-lg font-bold">{notice.title}</h3><p className="mt-2 whitespace-pre-wrap text-sm">{notice.description}</p>{notice.expires_at && <p className="mt-2 text-xs text-slate-500">Vence: {new Date(notice.expires_at).toLocaleDateString("es-MX")}</p>}</article>)}</div>}
+      <h2 className="mb-3 text-xl font-bold">Avisos</h2>
+      <details open className="rounded-lg border p-3">
+        <summary className="cursor-pointer font-semibold">Avisos actuales ({activeNotices.length})</summary>
+        {!activeNotices.length ? <p className="mt-3 text-sm text-slate-600">No hay avisos actuales.</p> : <div className="mt-3 space-y-3">{activeNotices.map((notice) => <NoticeCard key={notice.id} notice={notice} />)}</div>}
+      </details>
+      <details className="mt-3 rounded-lg border p-3">
+        <summary className="cursor-pointer font-semibold">Avisos pasados ({pastNotices.length})</summary>
+        {!pastNotices.length ? <p className="mt-3 text-sm text-slate-600">No hay avisos pasados.</p> : <div className="mt-3 space-y-3">{pastNotices.map((notice) => <NoticeCard key={notice.id} notice={notice} />)}</div>}
+      </details>
     </section>
     <section id="actividades" className="card-panel scroll-mt-24 p-4 sm:p-6">
       <h2 className="mb-3 text-xl font-bold">Próximas actividades</h2>
       {!activities.length ? <p className="text-sm text-slate-600">No hay actividades próximas programadas.</p> : <ul className="divide-y">{activities.map((activity) => <li className="py-3" key={activity.id}><b>{activity.name}</b><p className="text-sm text-slate-600">{dateLabel(activity.activity_date)} · {activity.start_time.slice(0, 5)}</p></li>)}</ul>}
     </section>
   </section></ModuleShell>;
+}
+
+function NoticeCard({ notice, isRead, onMarkRead, relatedHref }: { notice: PublicNotice; isRead?: boolean; onMarkRead?: () => void; relatedHref?: string }) {
+  return <article className={"rounded-lg border p-4 " + (isRead === false ? "border-amber-300 bg-amber-50" : "bg-white")}>
+    <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-bold uppercase text-slate-500">{notice.priority} · {notice.published_at ? new Date(notice.published_at).toLocaleDateString("es-MX") : ""}</p><h3 className="mt-1 text-lg font-bold">{notice.title}</h3></div>{onMarkRead && <button className="border bg-white" onClick={onMarkRead}>Marcar leído</button>}</div>
+    <p className="mt-2 whitespace-pre-wrap text-sm">{notice.description}</p>
+    {notice.expires_at && <p className="mt-2 text-xs text-slate-500">Vence: {new Date(notice.expires_at).toLocaleDateString("es-MX")}</p>}
+    {relatedHref && <a className="mt-2 inline-block font-semibold text-[#13263d] underline" href={relatedHref}>Ver actividades relacionadas</a>}
+  </article>;
 }
 
