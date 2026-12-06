@@ -23,7 +23,7 @@ export default function AttendancePage(){
  const [canManage,setCanManage]=useState(false);
  const [editingActivity,setEditingActivity]=useState<Activity | null>(null);
  const [savingActivity,setSavingActivity]=useState(false);
- const [activityNotes,setActivityNotes]=useState(""); const [savingNotes,setSavingNotes]=useState(false);
+ const [activityNotes,setActivityNotes]=useState(""); const [savingNotes,setSavingNotes]=useState(false); const [today,setToday]=useState("");
 
  const loadCurrentProfile=useCallback(async()=>{
   if(!supabase)return null;
@@ -170,8 +170,10 @@ export default function AttendancePage(){
  const presentCount=records.filter((r)=>r.status==="present").length;
  const absentCount=records.filter((r)=>r.status==="absent").length;
  const selectedActivityData=activities.find((activity)=>activity.id===selectedActivity);
- const todayParts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Tijuana",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
- const today=`${todayParts.find((part)=>part.type==="year")?.value}-${todayParts.find((part)=>part.type==="month")?.value}-${todayParts.find((part)=>part.type==="day")?.value}`;
+ useEffect(()=>{
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Tijuana",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  setToday(`${parts.find((part)=>part.type==="year")?.value}-${parts.find((part)=>part.type==="month")?.value}-${parts.find((part)=>part.type==="day")?.value}`);
+ },[]);
  useEffect(()=>{setActivityNotes(selectedActivityData?.description??"");},[selectedActivityData?.id,selectedActivityData?.description]);
  const dateLabel=(value:string)=>new Intl.DateTimeFormat("es-MX",{timeZone:"America/Tijuana",weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date(`${value}T12:00:00`));
  function exportAttendanceCsv(){
