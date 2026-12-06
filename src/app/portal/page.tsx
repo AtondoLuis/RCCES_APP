@@ -18,6 +18,8 @@ type ActivityParticipant = { activity_id: string; community_activities: { id: st
 type Attendance = { activity_id: string; status: "pending" | "present" | "absent" };
 type FundraisingParticipant = { event_id: string; required_amount: number; fundraising_events: { id: string; name: string; status: string; deadline: string | null } | { id: string; name: string; status: string; deadline: string | null }[] | null };
 type Payment = { event_id: string; amount: number; paid_at: string; status: string };
+type DailyReading = { reference: string | null; text: string; refrain?: string; ending?: string };
+type DailyReadings = { firstReading: DailyReading | null; psalm: DailyReading | null; secondReading: DailyReading | null; gospel: DailyReading | null; source: "CEM" | "EWTN"; sourceUrl: string; diocesanSourceUrl: string; liturgicalColor: string | null };
 type PortalData = { profile: Profile; person: Person; commissions: Commission[]; times: MassTime[]; assignments: Assignment[]; notices: Notice[]; activities: ActivityParticipant[]; attendance: Attendance[]; fundraising: FundraisingParticipant[]; payments: Payment[]; birthdays: BirthdayPerson[] };
 
 const todayInTijuana = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tijuana", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -30,6 +32,9 @@ export default function PortalPage() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const [dailyReadings, setDailyReadings] = useState<DailyReadings | null>(null);
+  const [readingsStatus, setReadingsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const today = todayInTijuana();
 
   useEffect(() => {
     let active = true;
@@ -85,6 +90,21 @@ export default function PortalPage() {
     return () => { active = false; };
   }, [supabase]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setReadingsStatus("loading");
+    setDailyReadings(null);
+    void fetch(`/api/liturgia/lecturas?date=${encodeURIComponent(today)}`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error("Daily readings unavailable")))
+      .then((result: DailyReadings) => {
+        if (!result.firstReading || !result.psalm || !result.gospel) throw new Error("Incomplete daily readings");
+        setDailyReadings(result);
+        setReadingsStatus("ready");
+      })
+      .catch(() => { if (!controller.signal.aborted) setReadingsStatus("error"); });
+    return () => controller.abort();
+  }, [today]);
+
   async function markAsRead(noticeId: string) {
     if (!supabase || !data) return;
     const result = await supabase.from("announcement_reads").upsert(
@@ -105,7 +125,6 @@ export default function PortalPage() {
 
   const { person, profile } = data;
   const notices = data.notices;
-  const today = todayInTijuana();
   const localTime = timeInTijuana();
   const todayDate = new Date(`${today}T00:00:00.000Z`);
   const year = todayDate.getUTCFullYear();
@@ -149,6 +168,42 @@ export default function PortalPage() {
     </nav>
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
     {saved && <p role="status" className="text-sm font-semibold text-emerald-800">{saved}</p>}
+
+    <details className="card-panel scroll-mt-24 p-4 sm:p-6">
+      <summary className="cursor-pointer list-none text-xl font-bold">Lecturas y Evangelio de hoy</summary>
+      <div className="mt-4 space-y-4">
+        <p className="text-sm text-slate-600">{new Intl.DateTimeFormat("es-MX", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${today}T00:00:00.000Z`))}</p>
+        {readingsStatus === "loading" && <p role="status" className="text-sm text-slate-600">Cargando lecturas…</p>}
+        {readingsStatus === "error" && <p role="status" className="text-sm text-amber-800">No se pudieron cargar las lecturas de hoy. Intenta más tarde.</p>}
+        {dailyReadings && <>
+          {([
+            { title: "Primera lectura", reading: dailyReadings.firstReading },
+            { title: "Salmo responsorial", reading: dailyReadings.psalm },
+            { title: "Segunda lectura", reading: dailyReadings.secondReading },
+            { title: "Evangelio", reading: dailyReadings.gospel },
+          ] as { title: string; reading: DailyReading | null }[]).filter((item) => item.reading).map(({ title, reading }) => {
+            if (!reading) return null;
+            let body = reading.text;
+            let refrain = title === "Salmo responsorial" ? reading.refrain?.trim() ?? "" : "";
+            if (title === "Salmo responsorial") {
+              const match = body.match(/(?:^|\\n)\\s*R\\.\\s*([^\\n]+)/i);
+              if (match) { if (!refrain) refrain = match[1].trim(); body = body.replace(match[0], "").trim(); }
+            }
+            return <article className="rounded-lg border bg-white p-4" key={title}>
+              <h3 className="text-lg font-bold text-[#13263d]">{title}</h3>
+              {reading.reference && <p className="mt-2 font-semibold">{reading.reference}</p>}
+              {refrain && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-center font-black">R. {refrain}</p>}
+              <p className="mt-3 whitespace-pre-line leading-7">{body}</p>
+              {reading.ending && <p className="mt-3 border-t pt-3 text-center font-bold">{reading.ending}</p>}
+            </article>;
+          })}
+          <div className="flex flex-wrap gap-x-4 gap-y-2 border-t pt-3 text-sm">
+            <a className="font-semibold text-[#1d4f7a] underline" href={dailyReadings.diocesanSourceUrl} target="_blank" rel="noreferrer">Evangelio del Día — Arquidiócesis de Tijuana</a>
+            <a className="font-semibold text-[#1d4f7a] underline" href={dailyReadings.sourceUrl} target="_blank" rel="noreferrer">Lecturas — {dailyReadings.source}</a>
+          </div>
+        </>}
+      </div>
+    </details>
 
     <section id="inicio" className="grid gap-3 sm:grid-cols-3">
       <a className="card-panel p-4" href="#avisos"><b>Avisos pendientes</b><p className="mt-2 text-2xl font-black">{unreadCount}</p></a>
