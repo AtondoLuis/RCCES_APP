@@ -57,6 +57,7 @@ export function canAccessPath(role: string, path: string): boolean {
   }
   if (path.startsWith("/comisiones")) {
     if (!permission.viewCommissions) return false;
+    if (role === "SERVIDOR") return path === "/comisiones" || /^\\/comisiones\\/[0-9a-f-]{36}(?:\\/preview)?$/i.test(path);
     if (path.endsWith("/nueva") || path.endsWith("/editar")) return permission.editCommissions;
   }
   if (path.startsWith("/tesoreria") || path.startsWith("/aportaciones")) {
