@@ -188,6 +188,15 @@ export default function AttendancePage(){
   const link=document.createElement("a");link.href=url;link.download="reporte-asistencia.csv";link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
 
+ const attendancePanel=selectedActivity&&<>
+   <div className="no-print mb-4 flex flex-wrap items-center gap-3"><div className="card-panel px-4 py-3"><b>{presentCount}</b> presentes · <b>{absentCount}</b> ausentes · <b>{participants.length}</b> convocados</div><input placeholder="Buscar servidor" value={query} onChange={(e)=>setQuery(e.target.value)} /><select value={classFilter} onChange={(e)=>setClassFilter(e.target.value)}><option value="">Todas las clases</option>{SERVER_CLASSES.map((item)=><option key={item.id} value={item.id}>{item.label}</option>)}</select><select value={statusFilter} onChange={(e)=>setStatusFilter(e.target.value)}><option value="active">Activos</option><option value="inactive">Inactivos</option><option value="all">Todos</option></select>{canManage&&selectedActivityData?.capture_status!=="closed"&&<button className="button-link border" onClick={()=>void closeCapture()}>Guardar y cerrar</button>}</div>
+   <section className="no-print mb-4 card-panel p-4">
+    <label className="block"><span className="mb-2 block font-bold">Notas de la actividad</span><textarea rows={3} maxLength={2000} value={activityNotes} disabled={!canManage||savingNotes} onChange={(event)=>setActivityNotes(event.target.value)} placeholder="Captura notas sobre esta actividad o su asistencia..."/></label>
+    {canManage&&<button type="button" className="button-link primary mt-3" disabled={savingNotes} onClick={()=>void saveActivityNotes()}>{savingNotes?"Guardando…":"Guardar notas"}</button>}
+   </section>
+   {canManage&&<section className="no-print mb-5 card-panel p-4"><h2 className="mb-3 font-bold">Convocar servidores</h2><button className="button-link border mb-2" onClick={()=>{for(const person of people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)))void addParticipant(person.id);}}>Añadir todos los activos</button><div className="grid max-h-52 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)).map((person)=><button key={person.id} type="button" className="rounded border p-2 text-left" onClick={()=>void addParticipant(person.id)}>{person.display_name||`${person.first_name} ${person.last_name}`}</button>)}</div></section>}
+   <section className="grid gap-3">{visiblePeople.map((person)=>{const record=records.find((r)=>r.server_id===person.id);const present=record?.status==="present";return <button key={person.id} disabled={!canManage} onClick={()=>void toggle(person.id,!present)} className={`flex min-h-16 items-center justify-between rounded-lg border p-4 text-left ${present?"border-emerald-600 bg-emerald-50":"bg-white"}`}><span className="font-bold">{person.display_name||`${person.first_name} ${person.last_name}`}</span><span className={`text-lg ${present?"text-emerald-700":"text-slate-400"}`}>{present?"Presente":record?.status==="absent"?"Ausente":"Pendiente"}</span></button>;})}</section>
+ </>;
  return <ModuleShell>
   <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-bold uppercase tracking-wide text-[#b18b4a]">Comunidad</p><h1 className="text-2xl font-bold">Asistencias</h1></div>{selectedActivity&&<div className="no-print flex gap-2"><button className="border bg-white" onClick={exportAttendanceCsv}>Exportar CSV</button><button className="border bg-white" onClick={()=>window.print()}>Exportar PDF</button></div>}</div>
   {error&&<div className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
@@ -224,24 +233,15 @@ export default function AttendancePage(){
    ]).map((group) => <details key={group.key} className="card-panel p-4">
     <summary className="cursor-pointer text-base font-bold">{group.title} <span className="ml-1 text-sm font-normal text-slate-500">({group.list.length})</span></summary>
     <div className="mt-3 grid gap-2">
-     {group.list.length ? group.list.map((activity) => <button key={activity.id} type="button" disabled={savingActivity || Boolean(editingActivity)} onClick={() => setSelectedActivity(activity.id)} className={`flex min-h-12 flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left ${selectedActivity === activity.id ? "border-[#13263d] bg-slate-100" : "bg-white"}`}>
-      <span className="font-semibold">{activity.name}</span><span className="text-sm text-slate-600">{dateLabel(activity.activity_date)} · {activity.start_time.slice(0,5)}</span>
-     </button>) : <p className="text-sm text-slate-500">No hay actividades en esta sección.</p>}
+     {group.list.length ? group.list.map((activity) => <div key={activity.id} className="space-y-2">
+      <button type="button" aria-expanded={selectedActivity === activity.id} disabled={savingActivity || Boolean(editingActivity)} onClick={() => setSelectedActivity((current) => current === activity.id ? "" : activity.id)} className={`flex min-h-12 w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left ${selectedActivity === activity.id ? "border-[#13263d] bg-slate-100" : "bg-white"}`}>
+       <span className="flex min-w-0 flex-wrap items-center gap-2"><span className="font-semibold">{activity.name}</span><span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{types.find((type) => type.id === activity.activity_type_id)?.name ?? "Actividad"}</span></span><span className="text-sm text-slate-600">{dateLabel(activity.activity_date)} · {activity.start_time.slice(0,5)}</span>
+      </button>
+      {selectedActivity === activity.id && selectedActivityData?.id === activity.id && attendancePanel}
+     </div>) : <p className="text-sm text-slate-500">No hay actividades en esta sección.</p>}
     </div>
    </details>)}
-   {selectedActivityData && <div className="card-panel p-4">
-    <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-semibold">Seleccionada: {selectedActivityData.name} · {dateLabel(selectedActivityData.activity_date)} · {selectedActivityData.start_time.slice(0,5)}</p>
-    {canManage && !editingActivity && <button type="button" className="button-link border" disabled={savingActivity} onClick={() => startEditing(selectedActivityData)}>Editar actividad</button>}</div>
-   </div>}
   </section>
-  {selectedActivity&&<>
-   <div className="no-print mb-4 flex flex-wrap items-center gap-3"><div className="card-panel px-4 py-3"><b>{presentCount}</b> presentes · <b>{absentCount}</b> ausentes · <b>{participants.length}</b> convocados</div><input placeholder="Buscar servidor" value={query} onChange={(e)=>setQuery(e.target.value)} /><select value={classFilter} onChange={(e)=>setClassFilter(e.target.value)}><option value="">Todas las clases</option>{SERVER_CLASSES.map((item)=><option key={item.id} value={item.id}>{item.label}</option>)}</select><select value={statusFilter} onChange={(e)=>setStatusFilter(e.target.value)}><option value="active">Activos</option><option value="inactive">Inactivos</option><option value="all">Todos</option></select>{canManage&&selectedActivityData?.capture_status!=="closed"&&<button className="button-link border" onClick={()=>void closeCapture()}>Guardar y cerrar</button>}</div>
-   <section className="no-print mb-4 card-panel p-4">
-    <label className="block"><span className="mb-2 block font-bold">Notas de la actividad</span><textarea rows={3} maxLength={2000} value={activityNotes} disabled={!canManage||savingNotes} onChange={(event)=>setActivityNotes(event.target.value)} placeholder="Captura notas sobre esta actividad o su asistencia..."/></label>
-    {canManage&&<button type="button" className="button-link primary mt-3" disabled={savingNotes} onClick={()=>void saveActivityNotes()}>{savingNotes?"Guardando…":"Guardar notas"}</button>}
-   </section>
-   {canManage&&<section className="no-print mb-5 card-panel p-4"><h2 className="mb-3 font-bold">Convocar servidores</h2><button className="button-link border mb-2" onClick={()=>{for(const person of people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)))void addParticipant(person.id);}}>Añadir todos los activos</button><div className="grid max-h-52 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)).map((person)=><button key={person.id} type="button" className="rounded border p-2 text-left" onClick={()=>void addParticipant(person.id)}>{person.display_name||`${person.first_name} ${person.last_name}`}</button>)}</div></section>}
-   <section className="grid gap-3">{visiblePeople.map((person)=>{const record=records.find((r)=>r.server_id===person.id);const present=record?.status==="present";return <button key={person.id} disabled={!canManage} onClick={()=>void toggle(person.id,!present)} className={`flex min-h-16 items-center justify-between rounded-lg border p-4 text-left ${present?"border-emerald-600 bg-emerald-50":"bg-white"}`}><span className="font-bold">{person.display_name||`${person.first_name} ${person.last_name}`}</span><span className={`text-lg ${present?"text-emerald-700":"text-slate-400"}`}>{present?"Presente":record?.status==="absent"?"Ausente":"Pendiente"}</span></button>;})}</section>
-  </>}
+
  </ModuleShell>;
 }
