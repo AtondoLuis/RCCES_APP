@@ -7,7 +7,7 @@ import { SERVER_CLASSES, serverClassLabel } from "@/lib/server-classes";
 import { isCategoryVisible, isServiceVisible, previewVisibility, type PreviewVisibility } from "@/lib/preview-visibility";
 import { createClient } from "@/lib/supabase/client";
 
-type Profile = { id: string; full_name: string | null; email: string | null; phone_contact: string | null; phone_verified_at: string | null; person_id: string | null };
+type Profile = { id: string; full_name: string | null; email: string | null; phone_contact: string | null; phone_verified_at: string | null; person_id: string | null; role: string; parish_id: string | null };
 type Person = { id: string; parish_id: string; first_name: string; last_name: string; display_name: string | null; class_id: string | null; gender: string | null; email: string | null; phone: string | null; birth_day: number | null; birth_month: number | null };
 type BirthdayPerson = { id: string; first_name: string; last_name: string; display_name: string | null; birth_day: number; birth_month: number };
 type Assignment = { mass_id: string; service_id: string; services: { id: string; name: string; category_id: string; active: boolean } | { id: string; name: string; category_id: string; active: boolean }[] | null };
@@ -21,6 +21,9 @@ type Payment = { event_id: string; amount: number; paid_at: string; status: stri
 type DailyReading = { reference: string | null; text: string; refrain?: string; ending?: string };
 type DailyReadings = { firstReading: DailyReading | null; psalm: DailyReading | null; secondReading: DailyReading | null; gospel: DailyReading | null; source: "CEM" | "EWTN"; sourceUrl: string; diocesanSourceUrl: string; liturgicalColor: string | null };
 type PortalData = { profile: Profile; person: Person; commissions: Commission[]; times: MassTime[]; assignments: Assignment[]; notices: Notice[]; activities: ActivityParticipant[]; attendance: Attendance[]; fundraising: FundraisingParticipant[]; payments: Payment[]; birthdays: BirthdayPerson[] };
+type PublicNotice = Pick<Notice, "id" | "title" | "description" | "published_at" | "expires_at" | "priority" | "activity_id">;
+type CommunityActivity = { id: string; name: string; activity_date: string; start_time: string; status: string };
+type AdminPortalData = { parishName: string; commissions: Commission[]; times: MassTime[]; notices: PublicNotice[]; activities: CommunityActivity[]; birthdays: BirthdayPerson[] };
 
 const todayInTijuana = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tijuana", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const timeInTijuana = () => new Intl.DateTimeFormat("en-GB", { timeZone: "America/Tijuana", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
@@ -29,6 +32,7 @@ const money = (value: number) => new Intl.NumberFormat("es-MX", { style: "curren
 export default function PortalPage() {
   const supabase = useMemo(() => createClient(), []);
   const [data, setData] = useState<PortalData | null>(null);
+  const [adminData, setAdminData] = useState<AdminPortalData | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -42,13 +46,43 @@ export default function PortalPage() {
       if (!supabase) { setError("Supabase no está configurado."); setBusy(false); return; }
       const { data: auth, error: authError } = await supabase.auth.getUser();
       if (authError || !auth.user) { setError(authError?.message ?? "No se pudo verificar la sesión."); setBusy(false); return; }
-      const profileResult = await supabase.from("profiles").select("id,full_name,email,phone_contact,phone_verified_at,person_id").eq("id", auth.user.id).maybeSingle();
-      if (profileResult.error || !profileResult.data?.person_id) {
-        setError(profileResult.error?.message ?? "Tu cuenta aún no está vinculada a un servidor. Solicita apoyo a Administración.");
+      const profileResult = await supabase.from("profiles").select("id,full_name,email,phone_contact,phone_verified_at,person_id,role,parish_id").eq("id", auth.user.id).maybeSingle();
+      if (profileResult.error || !profileResult.data) {
+        setError(profileResult.error?.message ?? "No se pudo verificar el perfil.");
         setBusy(false);
         return;
       }
       const profile = profileResult.data as Profile;
+      if (profile.role === "ADMIN") {
+        if (!profile.parish_id) { setError("La cuenta ADMIN no tiene una parroquia asignada."); setBusy(false); return; }
+        const today = todayInTijuana();
+        const [noticeResult, commissionResult, timesResult, activityResult, birthdayResult, parishResult] = await Promise.all([
+          supabase.from("announcements").select("id,title,description,published_at,expires_at,priority,activity_id").eq("status", "published").order("published_at", { ascending: false }),
+          supabase.from("masses").select("id,mass_date,mass_time_id,title,subtitle,preview_visibility").eq("parish_id", profile.parish_id).eq("status", "published").gte("mass_date", today).order("mass_date"),
+          supabase.from("mass_times").select("id,name,time").eq("parish_id", profile.parish_id).order("display_order"),
+          supabase.from("community_activities").select("id,name,activity_date,start_time,status").eq("parish_id", profile.parish_id).eq("status", "scheduled").gte("activity_date", today).order("activity_date"),
+          supabase.from("people").select("id,first_name,last_name,display_name,birth_day,birth_month").eq("parish_id", profile.parish_id).eq("active", true).not("birth_day", "is", null).not("birth_month", "is", null).order("birth_month").order("birth_day"),
+          supabase.from("parishes").select("name").eq("id", profile.parish_id).maybeSingle(),
+        ]);
+        const failed = [noticeResult, commissionResult, timesResult, activityResult, birthdayResult, parishResult].find((result) => result.error);
+        if (failed?.error) { setError(failed.error.message); setBusy(false); return; }
+        if (!active) return;
+        setAdminData({
+          parishName: parishResult.data?.name ?? "Parroquia",
+          commissions: (commissionResult.data ?? []) as Commission[],
+          times: (timesResult.data ?? []) as MassTime[],
+          notices: (noticeResult.data ?? []) as PublicNotice[],
+          activities: (activityResult.data ?? []) as CommunityActivity[],
+          birthdays: (birthdayResult.data ?? []) as BirthdayPerson[],
+        });
+        setBusy(false);
+        return;
+      }
+      if (!profile.person_id) {
+        setError("Tu cuenta aún no está vinculada a un servidor. Solicita apoyo a Administración.");
+        setBusy(false);
+        return;
+      }
       const personResult = await supabase.from("people").select("id,parish_id,first_name,last_name,display_name,class_id,gender,email,phone,birth_day,birth_month").eq("id", profile.person_id).maybeSingle();
       if (personResult.error || !personResult.data) {
         setError(personResult.error?.message ?? "No se encontró tu perfil de servidor vinculado.");
@@ -124,8 +158,10 @@ export default function PortalPage() {
   }
 
   if (busy) return <ModuleShell><p role="status" className="card-panel p-6">Cargando tu portal...</p></ModuleShell>;
-  if (!data) return <ModuleShell><section className="card-panel p-6"><h1 className="mb-3 text-2xl font-bold">Portal del servidor</h1><p role="alert" className="text-red-700">{error || "No se pudo cargar el portal."}</p></section></ModuleShell>;
+  if (!data && !adminData) return <ModuleShell><section className="card-panel p-6"><h1 className="mb-3 text-2xl font-bold">Mi portal</h1><p role="alert" className="text-red-700">{error || "No se pudo cargar el portal."}</p></section></ModuleShell>;
   if (!today) return <ModuleShell><p role="status" className="card-panel p-6">Cargando la fecha local...</p></ModuleShell>;
+  if (adminData) return <AdminPortalView data={adminData} today={today} readings={dailyReadings} readingsStatus={readingsStatus} />;
+  if (!data) return <ModuleShell><section className="card-panel p-6"><h1 className="mb-3 text-2xl font-bold">Portal del servidor</h1><p role="alert" className="text-red-700">{error || "No se pudo cargar el portal."}</p></section></ModuleShell>;
 
   const { person, profile } = data;
   const notices = data.notices;
@@ -285,3 +321,80 @@ export default function PortalPage() {
     </section>
   </section></ModuleShell>;
 }
+
+function AdminPortalView({ data, today, readings, readingsStatus }: { data: AdminPortalData; today: string; readings: DailyReadings | null; readingsStatus: "loading" | "ready" | "error" }) {
+  const localTime = timeInTijuana();
+  const todayDate = new Date(today + "T00:00:00.000Z");
+  const birthdays = data.birthdays.map((birthday) => {
+    const nextDate = new Date(Date.UTC(todayDate.getUTCFullYear(), birthday.birth_month - 1, birthday.birth_day));
+    if (nextDate < todayDate) nextDate.setUTCFullYear(nextDate.getUTCFullYear() + 1);
+    return { birthday, nextDate, daysUntil: Math.round((nextDate.getTime() - todayDate.getTime()) / 86400000) };
+  }).filter((item) => item.daysUntil <= 30).sort((a, b) => a.daysUntil - b.daysUntil);
+  const commissions = data.commissions.filter((commission) => commission.mass_date > today || (commission.mass_date === today
+    && (data.times.find((time) => time.id === commission.mass_time_id)?.time.slice(0, 5) ?? "") >= localTime));
+  const activities = data.activities.filter((activity) => activity.activity_date > today
+    || (activity.activity_date === today && activity.start_time.slice(0, 5) >= localTime));
+  const dateLabel = (date: string) => new Intl.DateTimeFormat("es-MX", { dateStyle: "long", timeZone: "America/Tijuana" }).format(new Date(date + "T12:00:00"));
+  return <ModuleShell><section className="space-y-5">
+    <header className="card-panel bg-[#13263d] p-5 text-white sm:p-7">
+      <p className="text-sm font-bold uppercase tracking-wide text-amber-200">Mi portal · Administración</p>
+      <h1 className="mt-1 text-2xl font-black sm:text-3xl">Hola, Administrador</h1>
+      <p className="mt-2 text-sm text-slate-200">{data.parishName} · Información general de la parroquia.</p>
+    </header>
+    <nav aria-label="Secciones del portal" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+      {[["#lecturas", "Lecturas"], ["#cumpleanos", "Cumpleaños"], ["#comisiones", "Comisiones"], ["#avisos", "Avisos"], ["#actividades", "Actividades"]].map(([href, label]) => <Link className="rounded-lg border bg-white p-3 text-center text-sm font-bold text-[#13263d] shadow-sm" key={href} href={href}>{label}</Link>)}
+    </nav>
+    <details id="lecturas" className="card-panel scroll-mt-24 p-4 sm:p-6">
+      <summary className="cursor-pointer list-none text-xl font-bold">Lecturas y Evangelio de hoy</summary>
+      <div className="mt-4 space-y-4">
+        <p className="text-sm text-slate-600">{new Intl.DateTimeFormat("es-MX", { dateStyle: "full", timeZone: "UTC" }).format(todayDate)}</p>
+        {readingsStatus === "loading" && <p role="status" className="text-sm text-slate-600">Cargando lecturas…</p>}
+        {readingsStatus === "error" && <p role="status" className="text-sm text-amber-800">No se pudieron cargar las lecturas de hoy. Intenta más tarde.</p>}
+        {readings && <>
+          {([
+            { title: "Primera lectura", reading: readings.firstReading },
+            { title: "Salmo responsorial", reading: readings.psalm },
+            { title: "Segunda lectura", reading: readings.secondReading },
+            { title: "Evangelio", reading: readings.gospel },
+          ] as { title: string; reading: DailyReading | null }[]).filter((item) => item.reading).map(({ title, reading }) => {
+            if (!reading) return null;
+            let body = reading.text;
+            let refrain = title === "Salmo responsorial" ? reading.refrain?.trim() ?? "" : "";
+            if (title === "Salmo responsorial") {
+              const match = body.match(/(?:^|\n)\s*R\.\s*([^\n]+)/i);
+              if (match) { if (!refrain) refrain = match[1].trim(); body = body.replace(match[0], "").trim(); }
+            }
+            return <article className="rounded-lg border bg-white p-4" key={title}>
+              <h3 className="text-lg font-bold text-[#13263d]">{title}</h3>
+              {reading.reference && <p className="mt-2 font-semibold">{reading.reference}</p>}
+              {refrain && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-center font-black">R. {refrain}</p>}
+              <p className="mt-3 whitespace-pre-line leading-7">{body}</p>
+              {reading.ending && <p className="mt-3 border-t pt-3 text-center font-bold">{reading.ending}</p>}
+            </article>;
+          })}
+          <div className="flex flex-wrap gap-x-4 gap-y-2 border-t pt-3 text-sm">
+            <a className="font-semibold text-[#1d4f7a] underline" href={readings.diocesanSourceUrl} target="_blank" rel="noreferrer">Evangelio del Día — Arquidiócesis de Tijuana</a>
+            <a className="font-semibold text-[#1d4f7a] underline" href={readings.sourceUrl} target="_blank" rel="noreferrer">Lecturas — {readings.source}</a>
+          </div>
+        </>}
+      </div>
+    </details>
+    <section id="cumpleanos" className="card-panel scroll-mt-24 p-4 sm:p-6">
+      <h2 className="mb-3 text-xl font-bold">Próximos cumpleaños de servidores</h2>
+      {!birthdays.length ? <p className="text-sm text-slate-600">No hay cumpleaños próximos en los siguientes 30 días.</p> : <ul className="divide-y">{birthdays.map(({ birthday, nextDate, daysUntil }) => <li className="flex flex-wrap justify-between gap-2 py-2" key={birthday.id}><b>{birthday.display_name || [birthday.first_name, birthday.last_name].filter(Boolean).join(" ")}</b><span className="text-sm text-slate-600">{new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", timeZone: "UTC" }).format(nextDate)} · {daysUntil === 0 ? "hoy" : daysUntil === 1 ? "mañana" : "en " + daysUntil + " días"}</span></li>)}</ul>}
+    </section>
+    <section id="comisiones" className="card-panel scroll-mt-24 p-4 sm:p-6">
+      <h2 className="mb-3 text-xl font-bold">Próximas comisiones publicadas</h2>
+      {!commissions.length ? <p className="text-sm text-slate-600">No hay comisiones próximas publicadas.</p> : <ul className="divide-y">{commissions.map((commission) => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={commission.id}><div><b>{commission.title}</b><p className="text-sm text-slate-600">{dateLabel(commission.mass_date)} · {data.times.find((time) => time.id === commission.mass_time_id)?.name ?? ""}</p></div><Link className="font-semibold text-[#1d4f7a] underline" href={"/comisiones/" + commission.id + "/preview"}>Ver preview</Link></li>)}</ul>}
+    </section>
+    <section id="avisos" className="card-panel scroll-mt-24 p-4 sm:p-6">
+      <h2 className="mb-3 text-xl font-bold">Avisos publicados</h2>
+      {!data.notices.length ? <p className="text-sm text-slate-600">No hay avisos publicados.</p> : <div className="space-y-3">{data.notices.map((notice) => <article className="rounded-lg border p-4" key={notice.id}><p className="text-xs font-bold uppercase text-slate-500">{notice.priority} · {notice.published_at ? new Date(notice.published_at).toLocaleDateString("es-MX") : ""}</p><h3 className="mt-1 text-lg font-bold">{notice.title}</h3><p className="mt-2 whitespace-pre-wrap text-sm">{notice.description}</p>{notice.expires_at && <p className="mt-2 text-xs text-slate-500">Vence: {new Date(notice.expires_at).toLocaleDateString("es-MX")}</p>}</article>)}</div>}
+    </section>
+    <section id="actividades" className="card-panel scroll-mt-24 p-4 sm:p-6">
+      <h2 className="mb-3 text-xl font-bold">Próximas actividades</h2>
+      {!activities.length ? <p className="text-sm text-slate-600">No hay actividades próximas programadas.</p> : <ul className="divide-y">{activities.map((activity) => <li className="py-3" key={activity.id}><b>{activity.name}</b><p className="text-sm text-slate-600">{dateLabel(activity.activity_date)} · {activity.start_time.slice(0, 5)}</p></li>)}</ul>}
+    </section>
+  </section></ModuleShell>;
+}
+
