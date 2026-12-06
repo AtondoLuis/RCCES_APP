@@ -6,11 +6,11 @@ import { createClient } from "@/lib/supabase/client";
 import { SERVER_CLASSES } from "@/lib/server-classes";
 
 type ActivityType={id:string;name:string;active:boolean};
-type Activity={id:string;name:string;activity_date:string;start_time:string;status:string;capture_status:string;activity_type_id:string};
+type Activity={id:string;name:string;activity_date:string;start_time:string;status:string;capture_status:string;activity_type_id:string;description:string|null};
 type Person={id:string;first_name:string;last_name:string;display_name:string|null;active:boolean;class_id:string|null};
 type Participant={server_id:string};
 type RecordRow={server_id:string;status:"pending"|"present"|"absent"};
-const activityColumns = "id,name,activity_date,start_time,status,capture_status,activity_type_id";
+const activityColumns = "id,name,activity_date,start_time,status,capture_status,activity_type_id,description";
 
 export default function AttendancePage(){
  const supabase=useMemo(()=>createClient(),[]);
@@ -23,6 +23,7 @@ export default function AttendancePage(){
  const [canManage,setCanManage]=useState(false);
  const [editingActivity,setEditingActivity]=useState<Activity | null>(null);
  const [savingActivity,setSavingActivity]=useState(false);
+ const [activityNotes,setActivityNotes]=useState(""); const [savingNotes,setSavingNotes]=useState(false);
 
  const loadCurrentProfile=useCallback(async()=>{
   if(!supabase)return null;
@@ -149,6 +150,19 @@ export default function AttendancePage(){
    setRecords((current)=>current.map((r)=>r.status==="present"?r:{...r,status:"absent"}));
   }
  }
+ async function saveActivityNotes(){
+  if(!supabase||!selectedActivity||!canManage||savingNotes)return;
+  const profile=await loadCurrentProfile();
+  if(!profile?.parish_id)return;
+  setSavingNotes(true);setError("");setSaved("");
+  try{
+   const result=await supabase.from("community_activities").update({description:activityNotes.trim()||null,updated_by:profile.id,updated_at:new Date().toISOString()}).eq("id",selectedActivity).eq("parish_id",profile.parish_id).select("id").maybeSingle();
+   if(result.error){setError(result.error.message);return;}
+   if(!result.data){setError("No se pudo guardar la nota de esta actividad.");return;}
+   setActivities((current)=>current.map((activity)=>activity.id===selectedActivity?{...activity,description:activityNotes.trim()||null}:activity));
+   setSaved("Notas guardadas");
+  }finally{setSavingNotes(false);}
+ }
  const visiblePeople=people.filter((person)=>participants.some((p)=>p.server_id===person.id))
   .filter((person)=>statusFilter==="all"||(statusFilter==="active"?person.active:!person.active))
   .filter((person)=>!query||`${person.first_name} ${person.last_name} ${person.display_name??""}`.toLowerCase().includes(query.toLowerCase()))
@@ -156,6 +170,9 @@ export default function AttendancePage(){
  const presentCount=records.filter((r)=>r.status==="present").length;
  const absentCount=records.filter((r)=>r.status==="absent").length;
  const selectedActivityData=activities.find((activity)=>activity.id===selectedActivity);
+ const todayParts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Tijuana",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+ const today=`${todayParts.find((part)=>part.type==="year")?.value}-${todayParts.find((part)=>part.type==="month")?.value}-${todayParts.find((part)=>part.type==="day")?.value}`;
+ useEffect(()=>{setActivityNotes(selectedActivityData?.description??"");},[selectedActivityData?.id,selectedActivityData?.description]);
  const dateLabel=(value:string)=>new Intl.DateTimeFormat("es-MX",{timeZone:"America/Tijuana",weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date(`${value}T12:00:00`));
  function exportAttendanceCsv(){
   if(!selectedActivityData)return;
@@ -197,17 +214,32 @@ export default function AttendancePage(){
     </fieldset>
    </form>
   </section>}
-  <section className="no-print mb-5 card-panel p-4">
-   <label className="block"><span className="mb-1 block text-sm font-bold">Actividad</span><select disabled={savingActivity || Boolean(editingActivity)} value={selectedActivity} onChange={(e)=>setSelectedActivity(e.target.value)}><option value="">Selecciona una actividad</option>{activities.map((activity)=><option key={activity.id} value={activity.id}>{activity.name} · {dateLabel(activity.activity_date)}</option>)}</select></label>
-   {canManage && selectedActivityData && !editingActivity && (
-    <button type="button" className="button-link border mt-3" disabled={savingActivity} onClick={() => startEditing(selectedActivityData)}>
-     Editar actividad
-    </button>
-   )}
+  <section className="no-print mb-5 space-y-3">
+   {([
+    { key: "current", title: "Actividades actuales", list: activities.filter((activity) => activity.activity_date === today && activity.status === "scheduled") },
+    { key: "future", title: "Actividades futuras", list: activities.filter((activity) => activity.activity_date > today && activity.status === "scheduled").sort((a,b) => a.activity_date.localeCompare(b.activity_date)) },
+    { key: "past", title: "Actividades pasadas", list: activities.filter((activity) => activity.activity_date < today || activity.status !== "scheduled").sort((a,b) => b.activity_date.localeCompare(a.activity_date)) },
+   ]).map((group) => <details key={group.key} className="card-panel p-4">
+    <summary className="cursor-pointer text-base font-bold">{group.title} <span className="ml-1 text-sm font-normal text-slate-500">({group.list.length})</span></summary>
+    <div className="mt-3 grid gap-2">
+     {group.list.length ? group.list.map((activity) => <button key={activity.id} type="button" disabled={savingActivity || Boolean(editingActivity)} onClick={() => setSelectedActivity(activity.id)} className={`flex min-h-12 flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left ${selectedActivity === activity.id ? "border-[#13263d] bg-slate-100" : "bg-white"}`}>
+      <span className="font-semibold">{activity.name}</span><span className="text-sm text-slate-600">{dateLabel(activity.activity_date)} · {activity.start_time.slice(0,5)}</span>
+     </button>) : <p className="text-sm text-slate-500">No hay actividades en esta sección.</p>}
+    </div>
+   </details>)}
+   {selectedActivityData && <div className="card-panel p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><p className="font-semibold">Seleccionada: {selectedActivityData.name} · {dateLabel(selectedActivityData.activity_date)} · {selectedActivityData.start_time.slice(0,5)}</p>
+    {canManage && !editingActivity && <button type="button" className="button-link border" disabled={savingActivity} onClick={() => startEditing(selectedActivityData)}>Editar actividad</button>}</div>
+   </div>}
   </section>
   {selectedActivity&&<>
    <div className="no-print mb-4 flex flex-wrap items-center gap-3"><div className="card-panel px-4 py-3"><b>{presentCount}</b> presentes · <b>{absentCount}</b> ausentes · <b>{participants.length}</b> convocados</div><input placeholder="Buscar servidor" value={query} onChange={(e)=>setQuery(e.target.value)} /><select value={classFilter} onChange={(e)=>setClassFilter(e.target.value)}><option value="">Todas las clases</option>{SERVER_CLASSES.map((item)=><option key={item.id} value={item.id}>{item.label}</option>)}</select><select value={statusFilter} onChange={(e)=>setStatusFilter(e.target.value)}><option value="active">Activos</option><option value="inactive">Inactivos</option><option value="all">Todos</option></select>{canManage&&selectedActivityData?.capture_status!=="closed"&&<button className="button-link border" onClick={()=>void closeCapture()}>Guardar y cerrar</button>}</div>
    <div className="mb-3"><b>{selectedActivityData?.name}</b> · {selectedActivityData&&dateLabel(selectedActivityData.activity_date)} · {selectedActivityData?.start_time.slice(0,5)}</div>
+   <section className="no-print mb-4 card-panel p-4">
+    <label className="block"><span className="mb-2 block font-bold">Notas de la actividad</span><textarea rows={3} maxLength={2000} value={activityNotes} disabled={!canManage||savingNotes} onChange={(event)=>setActivityNotes(event.target.value)} placeholder="Captura notas sobre esta actividad o su asistencia..."/></label>
+    {canManage&&<button type="button" className="button-link primary mt-3" disabled={savingNotes} onClick={()=>void saveActivityNotes()}>{savingNotes?"Guardando…":"Guardar notas"}</button>}
+    {!canManage&&activityNotes&&<p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{activityNotes}</p>}
+   </section>
    {canManage&&<section className="no-print mb-5 card-panel p-4"><h2 className="mb-3 font-bold">Convocar servidores</h2><button className="button-link border mb-2" onClick={()=>{for(const person of people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)))void addParticipant(person.id);}}>Añadir todos los activos</button><div className="grid max-h-52 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)).map((person)=><button key={person.id} type="button" className="rounded border p-2 text-left" onClick={()=>void addParticipant(person.id)}>{person.display_name||`${person.first_name} ${person.last_name}`}</button>)}</div></section>}
    <section className="grid gap-3">{visiblePeople.map((person)=>{const record=records.find((r)=>r.server_id===person.id);const present=record?.status==="present";return <button key={person.id} disabled={!canManage} onClick={()=>void toggle(person.id,!present)} className={`flex min-h-16 items-center justify-between rounded-lg border p-4 text-left ${present?"border-emerald-600 bg-emerald-50":"bg-white"}`}><span className="font-bold">{person.display_name||`${person.first_name} ${person.last_name}`}</span><span className={`text-lg ${present?"text-emerald-700":"text-slate-400"}`}>{present?"Presente":record?.status==="absent"?"Ausente":"Pendiente"}</span></button>;})}</section>
   </>}
