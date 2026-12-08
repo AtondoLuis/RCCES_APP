@@ -9,7 +9,7 @@ type ActivityType={id:string;name:string;active:boolean};
 type Activity={id:string;name:string;activity_date:string;start_time:string;status:string;capture_status:string;activity_type_id:string;description:string|null};
 type Person={id:string;first_name:string;last_name:string;display_name:string|null;active:boolean;class_id:string|null};
 type Participant={server_id:string};
-type RecordRow={server_id:string;status:"pending"|"present"|"absent"};
+type RecordRow={server_id:string;status:"pending"|"present"|"absent";is_justified:boolean;justification:string|null};
 const activityColumns = "id,name,activity_date,start_time,status,capture_status,activity_type_id,description";
 
 export default function AttendancePage(){
@@ -22,7 +22,7 @@ export default function AttendancePage(){
  const [statusFilter,setStatusFilter]=useState("active");
  const [canManage,setCanManage]=useState(false);
  const [editingActivity,setEditingActivity]=useState<Activity | null>(null);
- const [savingActivity,setSavingActivity]=useState(false);
+ const [savingActivity,setSavingActivity]=useState(false); const [savingJustificationId,setSavingJustificationId]=useState("");
  const [activityNotes,setActivityNotes]=useState(""); const [savingNotes,setSavingNotes]=useState(false); const [today,setToday]=useState("");
 
  const loadCurrentProfile=useCallback(async()=>{
@@ -54,7 +54,7 @@ export default function AttendancePage(){
   if(!supabase||!selectedActivity)return;
   void Promise.all([
    supabase.from("activity_participants").select("server_id").eq("activity_id",selectedActivity),
-   supabase.from("attendance_records").select("server_id,status").eq("activity_id",selectedActivity),
+   supabase.from("attendance_records").select("server_id,status,is_justified,justification").eq("activity_id",selectedActivity),
   ]).then(([p,r])=>{
    if(p.error||r.error)setError(p.error?.message||r.error?.message||"");else{
     setParticipants((p.data??[])as Participant[]);setRecords((r.data??[])as RecordRow[]);
@@ -139,15 +139,33 @@ export default function AttendancePage(){
   const result=await supabase.rpc("toggle_attendance",{p_activity_id:selectedActivity,p_server_id:serverId,p_present:present});
   if(result.error)setError(result.error.message);else{
    setSaved("Asistencia guardada");
-   setRecords((current)=>{const next=current.filter((r)=>r.server_id!==serverId);return [...next,{server_id:serverId,status:present?"present":"absent"}];});
+   setRecords((current)=>{const previous=current.find((r)=>r.server_id===serverId);const next=current.filter((r)=>r.server_id!==serverId);return [...next,{server_id:serverId,status:present?"present":"absent",is_justified:present?false:(previous?.is_justified??false),justification:present?null:(previous?.justification??null)}];});
   }
+ }
+ function updateJustification(serverId:string,patch:Partial<Pick<RecordRow,"is_justified"|"justification">>){
+  setRecords((current)=>current.map((record)=>record.server_id===serverId?{...record,...patch}:record));
+ }
+ async function saveJustification(serverId:string){
+  if(!supabase||!selectedActivity||!canManage||savingJustificationId)return;
+  const record=records.find((item)=>item.server_id===serverId);
+  if(!record||record.status!=="absent")return;
+  setSavingJustificationId(serverId);setError("");setSaved("");
+  try{
+   const result=await supabase.rpc("set_attendance_justification",{
+    p_activity_id:selectedActivity,p_server_id:serverId,p_is_justified:record.is_justified,p_justification:record.justification,
+   });
+   if(result.error){setError(result.error.message);return;}
+   setRecords((current)=>current.map((item)=>item.server_id===serverId?{...item,justification:record.is_justified?(record.justification?.trim()||null):null}:item));
+   setSaved("Justificación guardada");
+  }finally{setSavingJustificationId("");}
  }
  async function closeCapture(){
   if(!supabase||!selectedActivity||!window.confirm("¿Cerrar la captura? Los convocados no marcados se registrarán como ausentes."))return;
   const result=await supabase.rpc("close_attendance_capture",{p_activity_id:selectedActivity});
   if(result.error)setError(result.error.message);else{
    setSaved("Captura cerrada");await load();
-   setRecords((current)=>current.map((r)=>r.status==="present"?r:{...r,status:"absent"}));
+   const refreshed=await supabase.from("attendance_records").select("server_id,status,is_justified,justification").eq("activity_id",selectedActivity);
+   if(refreshed.error)setError(refreshed.error.message);else setRecords((refreshed.data??[])as RecordRow[]);
   }
  }
  async function saveActivityNotes(){
@@ -178,10 +196,11 @@ export default function AttendancePage(){
  const dateLabel=(value:string)=>new Intl.DateTimeFormat("es-MX",{timeZone:"America/Tijuana",weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date(`${value}T12:00:00`));
  function exportAttendanceCsv(){
   if(!selectedActivityData)return;
-  const rows=[["Servidor","Estado","Actividad","Fecha"],...participants.map((participant)=>{
+  const rows=[["Servidor","Estado","Justificado","Justificación","Actividad","Fecha"],...participants.map((participant)=>{
    const person=people.find((item)=>item.id===participant.server_id);
-   const status=records.find((record)=>record.server_id===participant.server_id)?.status??"pending";
-   return[person?.display_name||`${person?.first_name??""} ${person?.last_name??""}`,status,selectedActivityData.name,selectedActivityData.activity_date];
+   const record=records.find((item)=>item.server_id===participant.server_id);
+   const status=record?.status??"pending";
+   return[person?.display_name||`${person?.first_name??""} ${person?.last_name??""}`,status,record?.is_justified?"Sí":"No",record?.justification??"",selectedActivityData.name,selectedActivityData.activity_date];
   })];
   const content=rows.map((row)=>row.map((value)=>`"${String(value).replaceAll("\"","\"\"")}"`).join(",")).join("\r\n");
   const url=URL.createObjectURL(new Blob(["\ufeff",content],{type:"text/csv;charset=utf-8"}));
@@ -195,7 +214,21 @@ export default function AttendancePage(){
     {canManage&&<button type="button" className="button-link primary mt-3" disabled={savingNotes} onClick={()=>void saveActivityNotes()}>{savingNotes?"Guardando…":"Guardar notas"}</button>}
    </section>
    {canManage&&<section className="no-print mb-5 card-panel p-4"><h2 className="mb-3 font-bold">Convocar servidores</h2><button className="button-link border mb-2" onClick={()=>{for(const person of people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)))void addParticipant(person.id);}}>Añadir todos los activos</button><div className="grid max-h-52 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)).map((person)=><button key={person.id} type="button" className="rounded border p-2 text-left" onClick={()=>void addParticipant(person.id)}>{person.display_name||`${person.first_name} ${person.last_name}`}</button>)}</div></section>}
-   <section className="grid gap-3">{visiblePeople.map((person)=>{const record=records.find((r)=>r.server_id===person.id);const present=record?.status==="present";return <button key={person.id} disabled={!canManage} onClick={()=>void toggle(person.id,!present)} className={`flex min-h-16 items-center justify-between rounded-lg border p-4 text-left ${present?"border-emerald-600 bg-emerald-50":"bg-white"}`}><span className="font-bold">{person.display_name||`${person.first_name} ${person.last_name}`}</span><span className={`text-lg ${present?"text-emerald-700":"text-slate-400"}`}>{present?"Presente":record?.status==="absent"?"Ausente":"Pendiente"}</span></button>;})}</section>
+   <section className="grid gap-3">{visiblePeople.map((person)=>{
+    const record=records.find((item)=>item.server_id===person.id);
+    const present=record?.status==="present";
+    return <div key={person.id} className={"rounded-lg border p-3 "+(present?"border-emerald-600 bg-emerald-50":"bg-white")}>
+     <button type="button" disabled={!canManage} onClick={()=>void toggle(person.id,!present)} className="flex min-h-12 w-full items-center justify-between gap-3 text-left">
+      <span className="font-bold">{person.display_name||person.first_name+" "+person.last_name}</span>
+      <span className={"text-lg "+(present?"text-emerald-700":"text-slate-500")}>{present?"Presente":record?.status==="absent"?"Ausente":"Pendiente"}</span>
+     </button>
+     {record?.status==="absent"&&<div className="mt-3 border-t pt-3">
+      <label className="flex min-h-10 items-center gap-2 font-semibold"><input type="checkbox" checked={record.is_justified} disabled={!canManage||savingJustificationId===person.id} onChange={(event)=>updateJustification(person.id,{is_justified:event.target.checked,justification:event.target.checked?record.justification:null})} />Justificado</label>
+      {record.is_justified&&<label className="mt-2 block"><span className="mb-1 block text-sm font-semibold">Motivo de la justificación</span><textarea rows={2} maxLength={2000} value={record.justification??""} disabled={!canManage||savingJustificationId===person.id} onChange={(event)=>updateJustification(person.id,{justification:event.target.value})} placeholder="Ej.: Fuera de la ciudad, enfermedad, trabajo..." /></label>}
+      {canManage&&<button type="button" className="button-link primary mt-2" disabled={savingJustificationId===person.id} onClick={()=>void saveJustification(person.id)}>{savingJustificationId===person.id?"Guardando…":"Guardar justificación"}</button>}
+     </div>}
+    </div>;
+   })}</section>
  </>;
  return <ModuleShell>
   <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-bold uppercase tracking-wide text-[#b18b4a]">Comunidad</p><h1 className="text-2xl font-bold">Asistencias</h1></div>{selectedActivity&&<div className="no-print flex gap-2"><button className="border bg-white" onClick={exportAttendanceCsv}>Exportar CSV</button><button className="border bg-white" onClick={()=>window.print()}>Exportar PDF</button></div>}</div>
