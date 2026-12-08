@@ -22,7 +22,7 @@ export default function AttendancePage(){
  const [statusFilter,setStatusFilter]=useState("active");
  const [canManage,setCanManage]=useState(false);
  const [editingActivity,setEditingActivity]=useState<Activity | null>(null);
- const [savingActivity,setSavingActivity]=useState(false); const [savingJustificationId,setSavingJustificationId]=useState("");
+ const [savingActivity,setSavingActivity]=useState(false); const [savingJustificationId,setSavingJustificationId]=useState(""); const [openJustificationId,setOpenJustificationId]=useState("");
  const [activityNotes,setActivityNotes]=useState(""); const [savingNotes,setSavingNotes]=useState(false); const [today,setToday]=useState("");
 
  const loadCurrentProfile=useCallback(async()=>{
@@ -138,12 +138,25 @@ export default function AttendancePage(){
   if(!supabase||!selectedActivity)return;
   const result=await supabase.rpc("toggle_attendance",{p_activity_id:selectedActivity,p_server_id:serverId,p_present:present});
   if(result.error)setError(result.error.message);else{
-   setSaved("Asistencia guardada");
+   setSaved("Asistencia guardada");setOpenJustificationId("");
    setRecords((current)=>{const previous=current.find((r)=>r.server_id===serverId);const next=current.filter((r)=>r.server_id!==serverId);return [...next,{server_id:serverId,status:present?"present":"absent",is_justified:present?false:(previous?.is_justified??false),justification:present?null:(previous?.justification??null)}];});
   }
  }
  function updateJustification(serverId:string,patch:Partial<Pick<RecordRow,"is_justified"|"justification">>){
   setRecords((current)=>current.map((record)=>record.server_id===serverId?{...record,...patch}:record));
+ }
+ async function showJustification(serverId:string){
+  if(!supabase||!selectedActivity||!canManage)return;
+  if(openJustificationId===serverId){setOpenJustificationId("");return;}
+  const record=records.find((item)=>item.server_id===serverId);
+  if(record?.status!=="absent"){
+   const result=await supabase.rpc("toggle_attendance",{p_activity_id:selectedActivity,p_server_id:serverId,p_present:false});
+   if(result.error){setError(result.error.message);return;}
+   setRecords((current)=>{const next=current.filter((item)=>item.server_id!==serverId);return [...next,{server_id:serverId,status:"absent",is_justified:true,justification:null}];});
+  }else{
+   updateJustification(serverId,{is_justified:true});
+  }
+  setError("");setOpenJustificationId(serverId);
  }
  async function saveJustification(serverId:string){
   if(!supabase||!selectedActivity||!canManage||savingJustificationId)return;
@@ -214,17 +227,19 @@ export default function AttendancePage(){
     {canManage&&<button type="button" className="button-link primary mt-3" disabled={savingNotes} onClick={()=>void saveActivityNotes()}>{savingNotes?"Guardando…":"Guardar notas"}</button>}
    </section>
    {canManage&&<section className="no-print mb-5 card-panel p-4"><h2 className="mb-3 font-bold">Convocar servidores</h2><button className="button-link border mb-2" onClick={()=>{for(const person of people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)))void addParticipant(person.id);}}>Añadir todos los activos</button><div className="grid max-h-52 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">{people.filter((p)=>p.active&&!participants.some((entry)=>entry.server_id===p.id)).map((person)=><button key={person.id} type="button" className="rounded border p-2 text-left" onClick={()=>void addParticipant(person.id)}>{person.display_name||`${person.first_name} ${person.last_name}`}</button>)}</div></section>}
-   <section className="grid gap-3">{visiblePeople.map((person)=>{
+   <section className="grid gap-2">{visiblePeople.map((person)=>{
     const record=records.find((item)=>item.server_id===person.id);
     const present=record?.status==="present";
-    return <div key={person.id} className={"rounded-lg border p-3 "+(present?"border-emerald-600 bg-emerald-50":"bg-white")}>
-     <button type="button" disabled={!canManage} onClick={()=>void toggle(person.id,!present)} className="flex min-h-12 w-full items-center justify-between gap-3 text-left">
-      <span className="font-bold">{person.display_name||person.first_name+" "+person.last_name}</span>
-      <span className={"text-lg "+(present?"text-emerald-700":"text-slate-500")}>{present?"Presente":record?.status==="absent"?"Ausente":"Pendiente"}</span>
-     </button>
-     {record?.status==="absent"&&<div className="mt-3 border-t pt-3">
-      <label className="flex min-h-10 items-center gap-2 font-semibold"><input type="checkbox" checked={record.is_justified} disabled={!canManage||savingJustificationId===person.id} onChange={(event)=>updateJustification(person.id,{is_justified:event.target.checked,justification:event.target.checked?record.justification:null})} />Justificado</label>
-      {record.is_justified&&<label className="mt-2 block"><span className="mb-1 block text-sm font-semibold">Motivo de la justificación</span><textarea rows={2} maxLength={2000} value={record.justification??""} disabled={!canManage||savingJustificationId===person.id} onChange={(event)=>updateJustification(person.id,{justification:event.target.value})} placeholder="Ej.: Fuera de la ciudad, enfermedad, trabajo..." /></label>}
+    const justified=record?.status==="absent"&&record.is_justified;
+    const rowName=person.display_name||person.first_name+" "+person.last_name;
+    return <div key={person.id}>
+     <div className={"flex min-h-14 min-w-0 items-center gap-2 rounded-lg border px-3 py-2 "+(present?"border-emerald-600 bg-emerald-50":justified?"border-orange-500 bg-orange-50":"bg-white")}>
+      <span className="min-w-0 flex-1 truncate font-bold" title={rowName}>{rowName}</span>
+      <button type="button" disabled={!canManage} onClick={()=>void toggle(person.id,!present)} className={"min-h-10 shrink-0 rounded-lg px-3 text-sm font-bold "+(present?"bg-emerald-600 text-white":"border border-emerald-600 bg-white text-emerald-700")}>Asistió</button>
+      {!present&&<button type="button" disabled={!canManage||savingJustificationId===person.id} onClick={()=>void showJustification(person.id)} className={"min-h-9 shrink-0 rounded-lg px-2 text-xs font-bold "+(justified?"bg-orange-500 text-white":"border border-orange-500 bg-white text-orange-700")}>{justified?"Justificada":"Justificar"}</button>}
+     </div>
+     {!present&&record?.status==="absent"&&openJustificationId===person.id&&<div className="mt-1 rounded-lg border border-orange-200 bg-orange-50 p-3">
+      <label className="block"><span className="mb-1 block text-sm font-semibold">¿Por qué no asistió?</span><textarea rows={2} maxLength={2000} value={record.justification??""} disabled={!canManage||savingJustificationId===person.id} onChange={(event)=>updateJustification(person.id,{justification:event.target.value})} placeholder="Ej.: Fuera de la ciudad, enfermedad, trabajo..." /></label>
       {canManage&&<button type="button" className="button-link primary mt-2" disabled={savingJustificationId===person.id} onClick={()=>void saveJustification(person.id)}>{savingJustificationId===person.id?"Guardando…":"Guardar justificación"}</button>}
      </div>}
     </div>;
