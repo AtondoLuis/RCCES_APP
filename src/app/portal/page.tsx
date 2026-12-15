@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ModuleShell } from "@/components/module-shell"; import { PhoneLinkForm } from "@/components/auth/phone-link-form";
+import { ModuleShell } from "@/components/module-shell";
+import { ServerServiceHistory } from "@/components/server-service-history";
+import { PhoneLinkForm } from "@/components/auth/phone-link-form";
 import { SERVER_CLASSES, serverClassLabel } from "@/lib/server-classes";
 import { isCategoryVisible, isServiceVisible, previewVisibility, type PreviewVisibility } from "@/lib/preview-visibility";
 import { createClient } from "@/lib/supabase/client";
@@ -207,7 +209,7 @@ export default function PortalPage() {
       <p className="mt-2 text-sm text-slate-200">Consulta aquí tus comisiones, avisos, asistencias y aportaciones.</p>
     </header>
     <nav aria-label="Secciones del portal" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-      {[["#inicio", "Inicio"], ["#lecturas", "Lecturas"], ["#cumpleanos", "Cumpleaños"], ["#comisiones", "Mis comisiones"], ["#avisos", "Avisos"], ["#asistencias", "Mis asistencias"], ["#aportaciones", "Mis aportaciones"], ["#perfil", "Mi perfil"]].map(([href, label]) => <Link className="rounded-lg border bg-white p-3 text-center text-sm font-bold text-[#13263d] shadow-sm" key={href} href={href}>{label}</Link>)}
+      {[["#inicio", "Inicio"], ["#lecturas", "Lecturas"], ["#cumpleanos", "Cumpleaños"], ["#comisiones", "Mis comisiones"], ["#historial-servicios", "Mis servicios"], ["#avisos", "Avisos"], ["#asistencias", "Mis asistencias"], ["#aportaciones", "Mis aportaciones"], ["#perfil", "Mi perfil"]].map(([href, label]) => <Link className="rounded-lg border bg-white p-3 text-center text-sm font-bold text-[#13263d] shadow-sm" key={href} href={href}>{label}</Link>)}
     </nav>
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
     {saved && <p role="status" className="text-sm font-semibold text-emerald-800">{saved}</p>}
@@ -284,6 +286,8 @@ export default function PortalPage() {
         })}
       </div>}
     </section>
+
+    <ServerServiceHistory />
 
     <section id="avisos" className="card-panel scroll-mt-24 p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">Avisos y actividades</h2>{unreadCount > 0 && <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-900">{unreadCount} sin leer</span>}</div>

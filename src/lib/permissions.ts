@@ -47,6 +47,7 @@ export function canViewCommission(role: string, status: string): boolean {
 }
 export function canAccessPath(role: string, path: string): boolean {
   const permission = permissionsFor(role);
+  if (path.startsWith("/reportes/")) return role === "ADMIN";
   if (path === "/portal") return role === "ADMIN" || (permission.viewCommissions && role !== "SERVIDOR") || role === "SERVIDOR";
   if (path === "/admin/avisos") return role === "ADMIN" || role === "COORDINADOR" || role === "COORDINADOR_LITURGIA";
   if (path.startsWith("/admin/tesoreria")) return permission.viewTreasury;
