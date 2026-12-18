@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 type EventItem = { key: string; id: string; kind: "mass" | "activity" | "event" | "birthday" | "notice"; title: string; date: string; time: string; description: string };
 type Reminder = { id: string; event_key: string; event_date: string; title: string; message: string; send_at: string; audience_type: "all" | "selected"; person_ids: string[]; status: "scheduled" | "sent" | "cancelled" };
 type Person = { id: string; first_name: string; last_name: string; display_name: string | null };
+type CalendarMass = { id: string; mass_date: string; mass_time_id: string | null; title: string };
 type Birthday = { person_id: string; person_name: string; birth_day: number; birth_month: number };
 const zone = "America/Tijuana";
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -100,7 +101,7 @@ export default function AgendaPage() {
       if (failed?.error) { setError(failed.error.message); setLoading(false); return; }
       const timeMap = new Map<string, string>((times.data ?? []).map((t) => [t.id as string, t.time as string]));
       const items: EventItem[] = [
-        ...(masses.data ?? []).map((m) => ({ key: "mass:" + m.id, id: m.id, kind: "mass" as const, title: m.title, date: m.mass_date, time: (timeMap.get(m.mass_time_id) ?? "").slice(0, 5), description: "" })),
+        ...((masses.data ?? []) as CalendarMass[]).map((m) => ({ key: "mass:" + m.id, id: m.id, kind: "mass" as const, title: m.title, date: m.mass_date, time: (m.mass_time_id ? timeMap.get(m.mass_time_id) ?? "" : "").slice(0, 5), description: "" })),
         ...(notices.data ?? []).flatMap((n) => {
           if (!n.published_at) return [];
           const published = localParts(new Date(n.published_at));
