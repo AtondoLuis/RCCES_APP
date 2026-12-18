@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarDays, ClipboardList, Ellipsis, LogOut, UserRound } from "lucide-react";
+import { CalendarDays, ClipboardList, Ellipsis, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type NavItem = [string, string];
@@ -11,8 +11,8 @@ const primary = [
   { href: "/comisiones", label: "Comisiones", icon: ClipboardList },
 ];
 
-export function MobileNavigation({ nav, path, role, onLogout }: {
-  nav: NavItem[]; path: string; role: string; onLogout?: () => void;
+export function MobileNavigation({ nav, path, role }: {
+  nav: NavItem[]; path: string; role: string;
 }) {
   const [open, setOpen] = useState(false);
   const active = (href: string) => path === href || path.startsWith(href + "/");
@@ -34,7 +34,6 @@ export function MobileNavigation({ nav, path, role, onLogout }: {
         {more.map(([href, label]) => <Link key={href} href={href} onClick={() => setOpen(false)}
           aria-current={active(href) ? "page" : undefined}
           className={"nav-link " + (active(href) ? "nav-link-active" : "")}>{label}</Link>)}
-        {onLogout && <button onClick={() => { setOpen(false); onLogout(); }}><LogOut size={17}/> Salir</button>}
       </div>
     </nav>}
     <nav aria-label="Navegación móvil" className="flex items-stretch gap-1 px-2 py-1">
@@ -47,7 +46,7 @@ export function MobileNavigation({ nav, path, role, onLogout }: {
       <button type="button" aria-label="Más opciones" aria-expanded={open} aria-controls="mobile-more-menu" onClick={() => setOpen(!open)}
         className={"!flex !min-h-14 min-w-0 flex-1 !flex-col !gap-1 !rounded-lg !border-0 !p-1 text-xs font-semibold " +
           (open || moreActive ? "!bg-[#edf3f7] !text-[#13263d]" : "!bg-white !text-slate-600")}>
-        <Ellipsis size={20}/><span>...</span>
+        <Ellipsis size={20}/><span>Más</span>
       </button>
     </nav>
   </div>;

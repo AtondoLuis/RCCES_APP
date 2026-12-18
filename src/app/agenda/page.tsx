@@ -4,11 +4,12 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ModuleShell } from "@/components/module-shell";
 import { createClient } from "@/lib/supabase/client";
 
-type EventItem = { key: string; id: string; kind: "mass" | "activity" | "event" | "birthday" | "notice"; title: string; date: string; time: string; description: string };
+type EventItem = { key: string; id: string; kind: "mass" | "activity" | "event" | "birthday" | "notice"; title: string; date: string; time: string; description: string; eventType?: string };
 type Reminder = { id: string; event_key: string; event_date: string; title: string; message: string; send_at: string; audience_type: "all" | "selected"; person_ids: string[]; status: "scheduled" | "sent" | "cancelled" };
 type Person = { id: string; first_name: string; last_name: string; display_name: string | null };
 type CalendarMass = { id: string; mass_date: string; mass_time_id: string | null; title: string };
 type Birthday = { person_id: string; person_name: string; birth_day: number; birth_month: number };
+const eventTypes = ["Asamblea", "Crecimiento", "Retiro", "Reunión", "Formación", "Celebración", "Servicio"];
 const zone = "America/Tijuana";
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const utcDate = (date: string) => new Date(date + "T12:00:00Z");
@@ -39,7 +40,7 @@ export default function AgendaPage() {
   const [people, setPeople] = useState<Person[]>([]);
   const [selected, setSelected] = useState<EventItem | null>(null);
   const [editing, setEditing] = useState<EventItem | null>(null);
-  const [eventForm, setEventForm] = useState<{ title: string; date: string; time: string; description: string } | null>(null);
+  const [eventForm, setEventForm] = useState<{ title: string; date: string; time: string; description: string; type: string; customType: string } | null>(null);
   const reminderFormRef = useRef<HTMLFormElement>(null);
   const [reminderId, setReminderId] = useState<string | null>(null);
   const [sendDate, setSendDate] = useState("");
@@ -88,7 +89,7 @@ export default function AgendaPage() {
         db.rpc("agenda_masses", { p_start: start, p_end: end }),
         db.from("mass_times").select("id,time").eq("parish_id", parish),
         db.from("community_activities").select("id,name,activity_date,start_time,description").eq("parish_id", parish).eq("status", "scheduled").gte("activity_date", start).lt("activity_date", end).order("activity_date"),
-        db.from("agenda_events").select("id,title,event_date,event_time,description").eq("parish_id", parish).gte("event_date", start).lt("event_date", end),
+        db.from("agenda_events").select("id,title,event_date,event_time,description,event_type").eq("parish_id", parish).gte("event_date", start).lt("event_date", end),
         manage ? db.from("agenda_reminders").select("id,event_key,event_date,title,message,send_at,audience_type,person_ids,status").eq("parish_id", parish).gte("event_date", start).lt("event_date", end) : Promise.resolve({ data: [], error: null }),
         manage ? db.from("people").select("id,first_name,last_name,display_name").eq("parish_id", parish).eq("active", true).order("first_name") : Promise.resolve({ data: [], error: null }),
         db.rpc("agenda_birthdays"),
@@ -110,7 +111,7 @@ export default function AgendaPage() {
             date: published.date, time: published.time, description: n.description ?? "" }];
         }),
         ...(activities.data ?? []).map((a) => ({ key: "activity:" + a.id, id: a.id, kind: "activity" as const, title: a.name, date: a.activity_date, time: a.start_time.slice(0, 5), description: a.description ?? "" })),
-        ...(custom.data ?? []).map((e) => ({ key: "event:" + e.id, id: e.id, kind: "event" as const, title: e.title, date: e.event_date, time: (e.event_time ?? "").slice(0, 5), description: e.description })),
+        ...(custom.data ?? []).map((e) => ({ key: "event:" + e.id, id: e.id, kind: "event" as const, title: e.title, date: e.event_date, time: (e.event_time ?? "").slice(0, 5), description: e.description, eventType: e.event_type ?? undefined })),
         ...((birthdays.data ?? []) as Birthday[]).filter((b) => b.birth_month === Number(month.slice(5, 7))).map((b) => {
           // In non-leap years, February 29 birthdays appear on February 28.
           const lastDay = new Date(utcDate(end).getTime() - 86400000).getUTCDate();
@@ -172,14 +173,18 @@ export default function AgendaPage() {
   }
   function openEvent(event?: EventItem) {
     setEditing(event ?? null); setSelected(null); setError(""); setFeedback("");
-    setEventForm(event ? { title: event.title, date: event.date, time: event.time, description: event.description } :
-      { title: "", date: day || (month === today.slice(0, 7) ? today : month + "-01"), time: "", description: "" });
+    const knownType = event?.eventType && eventTypes.includes(event.eventType) ? event.eventType : "";
+    setEventForm(event ? { title: event.title, date: event.date, time: event.time, description: event.description,
+      type: knownType || (event.eventType ? "Otro" : ""), customType: knownType ? "" : event.eventType ?? "" } :
+      { title: "", date: day || (month === today.slice(0, 7) ? today : month + "-01"), time: "", description: "", type: "", customType: "" });
   }
   async function saveEvent(event: FormEvent) {
     event.preventDefault();
     if (!supabase || !eventForm || !parish || busy) return;
     setBusy(true); setError(""); setFeedback("");
-    const values = { title: eventForm.title.trim(), event_date: eventForm.date, event_time: eventForm.time || null, description: eventForm.description.trim() };
+    const eventType = (eventForm.type === "Otro" ? eventForm.customType : eventForm.type).trim();
+    if (!eventType || eventType.length > 80) { setBusy(false); setError("Indica un tipo de evento válido."); return; }
+    const values = { title: eventForm.title.trim(), event_date: eventForm.date, event_time: eventForm.time || null, description: eventForm.description.trim(), event_type: eventType };
     const result = editing
       ? await supabase.from("agenda_events").update({ ...values, updated_at: new Date().toISOString() }).eq("id", editing.id).eq("parish_id", parish)
       : await supabase.from("agenda_events").insert({ ...values, parish_id: parish });
@@ -223,6 +228,12 @@ export default function AgendaPage() {
     </section>}
     {eventForm && manage && <form className="card-panel space-y-3 p-4 sm:p-6" onSubmit={(e) => void saveEvent(e)}>
       <h2 className="text-xl font-bold">{editing ? "Editar evento" : "Nuevo evento"}</h2>
+      <label>Tipo de evento<select required value={eventForm.type} onChange={(e) => setEventForm({ ...eventForm, type: e.target.value })}>
+        <option value="">Selecciona un tipo</option>
+        {eventTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+        <option value="Otro">Otro</option>
+      </select></label>
+      {eventForm.type === "Otro" && <label>Especifica el tipo<input required maxLength={80} value={eventForm.customType} onChange={(e) => setEventForm({ ...eventForm, customType: e.target.value })}/></label>}
       <label>Título<input required maxLength={180} value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })}/></label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label>Fecha<input required type="date" value={eventForm.date} onChange={(e) => setEventForm({ ...eventForm, date: e.target.value })}/></label>
@@ -240,7 +251,7 @@ export default function AgendaPage() {
         <div className="space-y-3">{visibleEvents.map((event) => {
           const pending = reminders.find((r) => r.event_key === event.key && r.status === "scheduled");
           return <article key={event.key} className="rounded-lg border p-3">
-            <p className="text-sm text-slate-600">{dateLabel(event.date)}{event.time && " · " + event.time} · {kinds[event.kind]}</p>
+            <p className="text-sm text-slate-600">{dateLabel(event.date)}{event.time && " · " + event.time} · {kinds[event.kind]}{event.kind === "event" && event.eventType ? " · " + event.eventType : ""}</p>
             <h3 className="font-bold">{event.kind === "birthday" && "🎂 "}{event.title}</h3>
             {event.description && <p className="mt-1 whitespace-pre-wrap text-sm">{event.description}</p>}
             {manage && event.kind !== "notice" && <div className="mt-3 flex flex-wrap gap-2">
