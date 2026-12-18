@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ModuleShell } from "@/components/module-shell";
 import { createClient } from "@/lib/supabase/client";
 
-type EventItem = { key: string; id: string; kind: "mass" | "activity" | "event" | "birthday"; title: string; date: string; time: string; description: string };
+type EventItem = { key: string; id: string; kind: "mass" | "activity" | "event" | "birthday" | "notice"; title: string; date: string; time: string; description: string };
 type Reminder = { id: string; event_key: string; event_date: string; title: string; message: string; send_at: string; audience_type: "all" | "selected"; person_ids: string[]; status: "scheduled" | "sent" | "cancelled" };
 type Person = { id: string; first_name: string; last_name: string; display_name: string | null };
 type Birthday = { person_id: string; person_name: string; birth_day: number; birth_month: number };
@@ -83,21 +83,31 @@ export default function AgendaPage() {
     const end = moveMonth(month, 1) + "-01";
     async function load() {
       setLoading(true); setError("");
-      const [masses, times, activities, custom, reminderRows, persons, birthdays] = await Promise.all([
-        db.from("masses").select("id,mass_date,mass_time_id,title,status").eq("parish_id", parish).in("status", ["published", "finished"]).gte("mass_date", start).lt("mass_date", end).order("mass_date"),
+      const [masses, times, activities, custom, reminderRows, persons, birthdays, notices] = await Promise.all([
+        db.rpc("agenda_masses", { p_start: start, p_end: end }),
         db.from("mass_times").select("id,time").eq("parish_id", parish),
         db.from("community_activities").select("id,name,activity_date,start_time,description").eq("parish_id", parish).eq("status", "scheduled").gte("activity_date", start).lt("activity_date", end).order("activity_date"),
         db.from("agenda_events").select("id,title,event_date,event_time,description").eq("parish_id", parish).gte("event_date", start).lt("event_date", end),
         manage ? db.from("agenda_reminders").select("id,event_key,event_date,title,message,send_at,audience_type,person_ids,status").eq("parish_id", parish).gte("event_date", start).lt("event_date", end) : Promise.resolve({ data: [], error: null }),
         manage ? db.from("people").select("id,first_name,last_name,display_name").eq("parish_id", parish).eq("active", true).order("first_name") : Promise.resolve({ data: [], error: null }),
         db.rpc("agenda_birthdays"),
+        db.from("announcements").select("id,title,description,published_at").eq("parish_id", parish)
+          .eq("status", "published").lte("published_at", new Date().toISOString())
+          .gte("published_at", start + "T00:00:00Z").lt("published_at", end + "T12:00:00Z").order("published_at"),
       ]);
       if (!active) return;
-      const failed = [masses, times, activities, custom, reminderRows, persons, birthdays].find((result) => result.error);
+      const failed = [masses, times, activities, custom, reminderRows, persons, birthdays, notices].find((result) => result.error);
       if (failed?.error) { setError(failed.error.message); setLoading(false); return; }
       const timeMap = new Map<string, string>((times.data ?? []).map((t) => [t.id as string, t.time as string]));
       const items: EventItem[] = [
         ...(masses.data ?? []).map((m) => ({ key: "mass:" + m.id, id: m.id, kind: "mass" as const, title: m.title, date: m.mass_date, time: (timeMap.get(m.mass_time_id) ?? "").slice(0, 5), description: "" })),
+        ...(notices.data ?? []).flatMap((n) => {
+          if (!n.published_at) return [];
+          const published = localParts(new Date(n.published_at));
+          if (!published.date.startsWith(month)) return [];
+          return [{ key: "notice:" + n.id, id: n.id, kind: "notice" as const, title: n.title,
+            date: published.date, time: published.time, description: n.description ?? "" }];
+        }),
         ...(activities.data ?? []).map((a) => ({ key: "activity:" + a.id, id: a.id, kind: "activity" as const, title: a.name, date: a.activity_date, time: a.start_time.slice(0, 5), description: a.description ?? "" })),
         ...(custom.data ?? []).map((e) => ({ key: "event:" + e.id, id: e.id, kind: "event" as const, title: e.title, date: e.event_date, time: (e.event_time ?? "").slice(0, 5), description: e.description })),
         ...((birthdays.data ?? []) as Birthday[]).filter((b) => b.birth_month === Number(month.slice(5, 7))).map((b) => {
@@ -123,7 +133,7 @@ export default function AgendaPage() {
   const offset = first ? (first.getUTCDay() + 6) % 7 : 0;
   const days = month ? new Date(utcDate(moveMonth(month, 1) + "-01").getTime() - 86400000).getUTCDate() : 0;
   const visibleEvents = events.filter((event) => day ? event.date === day : event.date >= today);
-  const kinds = { mass: "Misa", activity: "Actividad", event: "Evento", birthday: "Cumpleaños" };
+  const kinds = { mass: "Misa", activity: "Actividad", event: "Evento", birthday: "Cumpleaños", notice: "Aviso" };
 
   function changeMonth(delta: number) {
     setMonth((current) => moveMonth(current, delta)); setDay(""); setSelected(null); setEventForm(null); setFeedback("");
@@ -184,7 +194,7 @@ export default function AgendaPage() {
   return <ModuleShell><section className="space-y-5">
     <header className="card-panel p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-2xl font-bold">Agenda parroquial</h1><p className="mt-1 text-sm text-slate-600">Comisiones, actividades, eventos y cumpleaños · hora de Tijuana</p></div>
+        <div><h1 className="text-2xl font-bold">Agenda parroquial</h1><p className="mt-1 text-sm text-slate-600">Misas, avisos, actividades, eventos y cumpleaños · hora de Tijuana</p></div>
         {manage && <button className="primary" onClick={() => openEvent()}>+ Nuevo evento</button>}
       </div>
     </header>
@@ -232,7 +242,7 @@ export default function AgendaPage() {
             <p className="text-sm text-slate-600">{dateLabel(event.date)}{event.time && " · " + event.time} · {kinds[event.kind]}</p>
             <h3 className="font-bold">{event.kind === "birthday" && "🎂 "}{event.title}</h3>
             {event.description && <p className="mt-1 whitespace-pre-wrap text-sm">{event.description}</p>}
-            {manage && <div className="mt-3 flex flex-wrap gap-2">
+            {manage && event.kind !== "notice" && <div className="mt-3 flex flex-wrap gap-2">
               <button onClick={() => openReminder(event)}>{pending ? "Editar recordatorio" : "Programar recordatorio"}</button>
               {event.kind === "event" && <button onClick={() => openEvent(event)}>Editar evento</button>}
               {pending && <span className="self-center text-sm text-emerald-800">Programado: {localParts(new Date(pending.send_at)).date} {localParts(new Date(pending.send_at)).time}</span>}

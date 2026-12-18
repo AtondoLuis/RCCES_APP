@@ -12,7 +12,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="es" className="h-full antialiased">
       <body className="min-h-screen flex flex-col">
         {children}
-        <footer className="mt-auto flex min-h-12 w-full items-center justify-center gap-3 border-t border-white/10 bg-[#17191a] px-4 py-2 text-sm">
+        <footer className="mt-auto mb-20 md:mb-0 print:mb-0 flex min-h-12 w-full items-center justify-center gap-3 border-t border-white/10 bg-[#17191a] px-4 py-2 text-sm">
           <span className="font-normal text-[#a5aaaf]">Miembro de</span>
           <a
             href="https://notfinity.com"
