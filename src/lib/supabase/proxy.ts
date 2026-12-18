@@ -49,6 +49,11 @@ export async function updateSession(request: NextRequest) {
       permissionForPath ? supabase.rpc("has_app_permission", { p_permission: permissionForPath }) : Promise.resolve({ data: true, error: null }),
       path.startsWith("/comisiones") ? supabase.rpc("has_app_permission", { p_permission: "commissions.manage" }) : Promise.resolve({ data: false, error: null }),
     ]);
+    if (path === "/agenda") {
+      const access = await Promise.all(["portal.view", "notices.manage"].map((permission) => supabase.rpc("has_app_permission", { p_permission: permission })));
+      if (access.some((result) => result.error)) return new NextResponse("No se pudo verificar el acceso a la agenda.", { status: 503 });
+      if (!access.some((result) => result.data === true)) return new NextResponse("Acceso denegado.", { status: 403 });
+    }
     const attendanceViewer = path.startsWith("/asistencias") ? await supabase.rpc("has_app_permission", { p_permission: "attendance.view_all" }) : { data: false, error: null };
     if (pathPermission.error || commissionManager.error || attendanceViewer.error) return new NextResponse("No se pudieron verificar los permisos. Revisa las migraciones.", { status: 503 });
     const customPathAllowed = pathPermission.data || (path.startsWith("/asistencias") && attendanceViewer.data);
