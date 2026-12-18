@@ -198,8 +198,9 @@ export function Shell({ children, role, patronImageUrl, onLogout }: { children: 
     });
     return () => { active = false; };
   }, [supabase]);
-  const allNav: [string, string][] = [["/portal", "Mi portal"], ["/comisiones", "Comisiones"], ["/servidores", "Servidores"], ["/admin/tesoreria", "Tesorería"], ["/asistencias", "Asistencias"], ["/admin/avisos", "Avisos"], ["/admin/usuarios/permisos", "Permisos de usuarios"], ["/admin/servicios", "Servicios"], ["/admin/horarios", "Horarios"], ["/admin/parroquia", "Parroquia"], ["/admin/configuracion", "Configuración"], ["/admin/usuarios", "Usuarios"], ["/reportes/servicios", "Reporte de servicios"]];
-  const nav = allNav.filter(([href]) => href === "/portal" ? extraPermissions.has("portal.view")
+  const allNav: [string, string][] = [["/portal", "Mi portal"], ["/agenda", "Agenda"], ["/comisiones", "Comisiones"], ["/servidores", "Servidores"], ["/admin/tesoreria", "Tesorería"], ["/asistencias", "Asistencias"], ["/admin/avisos", "Avisos"], ["/admin/usuarios/permisos", "Permisos de usuarios"], ["/admin/servicios", "Servicios"], ["/admin/horarios", "Horarios"], ["/admin/parroquia", "Parroquia"], ["/admin/configuracion", "Configuración"], ["/admin/usuarios", "Usuarios"], ["/reportes/servicios", "Reporte de servicios"]];
+  const nav = allNav.filter(([href]) => href === "/agenda" ? extraPermissions.has("portal.view") || extraPermissions.has("notices.manage")
+    : href === "/portal" ? extraPermissions.has("portal.view")
     : href === "/comisiones" && role === "SERVIDOR" ? extraPermissions.has("commissions.view_own")
     : canAccessPath(role, href)
     || (href === "/admin/tesoreria" && extraPermissions.has("treasury.view"))
