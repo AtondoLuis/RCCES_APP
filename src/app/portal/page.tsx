@@ -23,6 +23,7 @@ type Payment = { event_id: string; amount: number; paid_at: string; status: stri
 type DailyReading = { reference: string | null; text: string; refrain?: string; ending?: string };
 type DailyReadings = { firstReading: DailyReading | null; psalm: DailyReading | null; secondReading: DailyReading | null; gospel: DailyReading | null; source: "CEM" | "EWTN"; sourceUrl: string; diocesanSourceUrl: string; liturgicalColor: string | null };
 type PortalData = { profile: Profile; person: Person; commissions: Commission[]; times: MassTime[]; assignments: Assignment[]; notices: Notice[]; activities: ActivityParticipant[]; attendance: Attendance[]; fundraising: FundraisingParticipant[]; payments: Payment[]; birthdays: BirthdayPerson[] };
+type PortalNoticeRow = Omit<Notice, "announcement_reads"> & { read_at: string | null };
 type PublicNotice = Pick<Notice, "id" | "title" | "description" | "published_at" | "expires_at" | "priority" | "activity_id">;
 type CommunityActivity = { id: string; name: string; activity_date: string; start_time: string; status: string };
 type AdminPortalData = { parishName: string; commissions: Commission[]; times: MassTime[]; notices: PublicNotice[]; activities: CommunityActivity[]; birthdays: BirthdayPerson[] };
@@ -94,7 +95,7 @@ export default function PortalPage() {
       const person = personResult.data as Person;
       const [assignmentResult, noticeResult, activityResult, attendanceResult, participantResult, paymentResult, birthdayResult] = await Promise.all([
         supabase.from("mass_assignments").select("mass_id,service_id,services(id,name,category_id,active)").eq("person_id", person.id),
-        supabase.from("announcements").select("id,title,description,published_at,expires_at,priority,activity_id,announcement_reads(read_at)").eq("status", "published").order("published_at", { ascending: false }),
+        supabase.rpc("portal_announcements"),
         supabase.from("activity_participants").select("activity_id,community_activities(id,name,activity_date,start_time,status)").eq("server_id", person.id),
         supabase.from("attendance_records").select("activity_id,status").eq("server_id", person.id),
         supabase.from("fundraising_participants").select("event_id,required_amount,fundraising_events(id,name,status,deadline)").eq("server_id", person.id),
@@ -116,7 +117,9 @@ export default function PortalPage() {
       if (!active) return;
       setData({
         profile, person, commissions, times: (timesResult.data ?? []) as MassTime[], assignments,
-        notices: (noticeResult.data ?? []) as Notice[], activities: (activityResult.data ?? []) as ActivityParticipant[],
+        notices: ((noticeResult.data ?? []) as PortalNoticeRow[]).map(({ read_at, ...notice }) => ({
+          ...notice, announcement_reads: read_at ? [{ read_at }] : [],
+        })), activities: (activityResult.data ?? []) as ActivityParticipant[],
         attendance: (attendanceResult.data ?? []) as Attendance[], fundraising: (participantResult.data ?? []) as FundraisingParticipant[],
         payments: (paymentResult.data ?? []) as Payment[], birthdays: (birthdayResult.data ?? []) as BirthdayPerson[],
       });
