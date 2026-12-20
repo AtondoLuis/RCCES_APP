@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import { NavigationIcon } from "@/components/navigation-icon";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { MobileNavigation } from "@/components/mobile-navigation";
+import { CommissionAssignmentPicker, isExternalAssignment } from "@/components/commission-assignment-picker";
 import { AutoAssignmentControls } from "@/components/auto-assignment-controls";
 import { assignedMassServiceNames, canAssignToService } from "@/lib/commission-assignments";
 import { previewAssignmentNames, repeatedPersonIds } from "@/lib/commission-preview";
@@ -57,6 +58,7 @@ export default function Dashboard() {
   const [availability, setAvailability] = useState<Availability[]>([]);
   const [mass, setMass] = useState<Mass>(emptyMass());
   const [assignments, setAssignments] = useState<AssignmentMap>({});
+  const [externalNames, setExternalNames] = useState<Record<string, string>>({});
   const [editingUnlocked, setEditingUnlocked] = useState(false);
   const [originalStatus, setOriginalStatus] = useState("draft");
   const [query, setQuery] = useState("");
@@ -110,11 +112,25 @@ export default function Dashboard() {
   const loadMass = useCallback(async (id: string) => {
     if (!supabase) return;
     setLoading(true);
-    const [massRes, assignRes] = await Promise.all([supabase.from("masses").select("*").eq("id", id).single(), supabase.from("mass_assignments").select("service_id, person_id, display_order").eq("mass_id", id).order("display_order")]);
-    if (massRes.error || assignRes.error) setError(massRes.error?.message || assignRes.error?.message || "Error al cargar comisión");
+    const [massRes, assignRes, externalRes] = await Promise.all([
+      supabase.from("masses").select("*").eq("id", id).single(),
+      supabase.from("mass_assignments").select("service_id, person_id, display_order").eq("mass_id", id).order("display_order"),
+      supabase.from("mass_external_assignments").select("id,service_id,display_order,external_name").eq("mass_id", id).order("display_order"),
+    ]);
+    if (massRes.error || assignRes.error || externalRes.error) {
+      setError(massRes.error?.message || assignRes.error?.message || externalRes.error?.message || "Error al cargar comisión");
+      setLoading(false); return;
+    }
     if (massRes.data) { setMass(massRes.data as Mass); setOriginalStatus(massRes.data.status); setEditingUnlocked(false); }
     const next: AssignmentMap = {};
     assignRes.data?.forEach((row) => { (next[row.service_id] ??= [])[row.display_order] = row.person_id; });
+    const names: Record<string, string> = {};
+    externalRes.data?.forEach((row) => {
+      const key = "external:" + row.id;
+      (next[row.service_id] ??= [])[row.display_order] = key;
+      names[key] = row.external_name;
+    });
+    setExternalNames(names);
     if (massRes.data) {
       const cleaning = await supabase.from("cleaning_assignments").select("service_id,person_id,display_order").eq("mass_id", id).order("display_order");
       if (cleaning.error) { setError(cleaning.error.message); setLoading(false); return; }
@@ -126,15 +142,22 @@ export default function Dashboard() {
   useEffect(() => { window.setTimeout(() => { void loadAll(); }, 0); }, [loadAll]);
   useEffect(() => {
     if (massId && massId !== "nueva" && massId !== mass.id) window.setTimeout(() => { void loadMass(massId); }, 0);
-    if (pathname === "/comisiones/nueva") { window.setTimeout(() => { setMass({ ...emptyMass(massTimes[0]?.id ?? ""), parish_id: parish.id }); setAssignments({}); setOriginalStatus("draft"); setEditingUnlocked(false); }, 0); }
+    if (pathname === "/comisiones/nueva") { window.setTimeout(() => { setMass({ ...emptyMass(massTimes[0]?.id ?? ""), parish_id: parish.id }); setAssignments({}); setExternalNames({}); setOriginalStatus("draft"); setEditingUnlocked(false); }, 0); }
   }, [loadMass, mass.id, massId, pathname, massTimes, parish.id]);
   async function saveMass(nextStatus?: string) {
     if (!supabase || !canEditCurrent) return;
     if (["finished", "published"].includes(originalStatus) && !editingUnlocked && !nextStatus) return;
+    const rows = assignmentRows(assignments, services);
+    if (rows.some((row) => isExternalAssignment(row.person_id) && !externalNames[row.person_id]?.trim())) {
+      setError("Falta el nombre de un servidor externo."); return;
+    }
+    const savedRows = rows.map((row) => isExternalAssignment(row.person_id)
+      ? { service_id: row.service_id, display_order: row.display_order, external_name: externalNames[row.person_id] }
+      : row);
     const savingMass = { ...mass, status: nextStatus ?? mass.status };
     setSaved("Guardando...");
-    const payload = { p_mass_id: mass.id ?? null, p_parish_id: parish.id, p_mass_date: mass.mass_date, p_mass_time_id: mass.mass_time_id, p_title: mass.title, p_subtitle: mass.subtitle, p_liturgical_cycle: mass.liturgical_cycle, p_status: savingMass.status, p_liturgical_text_title: mass.liturgical_text_title, p_liturgical_text: mass.liturgical_text, p_liturgical_text_reference: mass.liturgical_text_reference, p_image_url: mass.image_url, p_notes: mass.notes, p_assignments: assignmentRows(assignments, services), p_preview_visibility: previewVisibility(mass.preview_visibility) };
-    const { data, error: rpcError } = await supabase.rpc("save_mass_with_preview", payload);
+    const payload = { p_mass_id: mass.id ?? null, p_parish_id: parish.id, p_mass_date: mass.mass_date, p_mass_time_id: mass.mass_time_id, p_title: mass.title, p_subtitle: mass.subtitle, p_liturgical_cycle: mass.liturgical_cycle, p_status: savingMass.status, p_liturgical_text_title: mass.liturgical_text_title, p_liturgical_text: mass.liturgical_text, p_liturgical_text_reference: mass.liturgical_text_reference, p_image_url: mass.image_url, p_notes: mass.notes, p_assignments: savedRows, p_preview_visibility: previewVisibility(mass.preview_visibility) };
+    const { data, error: rpcError } = await supabase.rpc("save_mass_with_external_assignments", payload);
     if (rpcError) { setSaved("Error al guardar"); setError(`No se pudo guardar la comisión completa: ${rpcError.message}`); return; }
     setMass(savingMass); setOriginalStatus(savingMass.status); setEditingUnlocked(false); setSaved("Guardado en Supabase"); await loadAll(); router.push(`/comisiones/${String(data)}/editar`);
   }
@@ -147,6 +170,15 @@ export default function Dashboard() {
       .map((p) => { const av = availability.find((a) => a.person_id === p.id && a.mass_date === mass.mass_date && a.mass_time_id === mass.mass_time_id); const state = av?.status === "unavailable" ? "No disponible" : av?.status === "pending" ? "Pendiente" : "Disponible"; return { ...p, state }; });
   }
   function changeAssignment(service: Service, index: number, value: string) { const picked = peopleFor(service).find((p) => p.id === value); if (picked?.state === "No disponible" && !window.confirm("Esta persona está marcada como No disponible. ¿Deseas asignarla de todos modos?")) return; if (value && (assignments[service.id] ?? []).some((id, i) => i !== index && id === value)) return; const current = assignments[service.id] ?? []; const next = [...current]; next[index] = value; setAssignments({ ...assignments, [service.id]: next }); setSaved("Cambios pendientes"); }
+  function changeExternalName(service: Service, index: number, name: string) {
+    const current = assignments[service.id]?.[index] ?? "";
+    const key = isExternalAssignment(current) ? current : "external:" + crypto.randomUUID();
+    setExternalNames((previous) => ({ ...previous, [key]: name }));
+    changeAssignment(service, index, key);
+  }
+  function assignmentName(id: string) {
+    return isExternalAssignment(id) ? externalNames[id] || "Nombre externo" : label(people.find((p) => p.id === id));
+  }
   function changeVisibility(kind: "category" | "service", id: string) {
     setMass((current) => ({ ...current, preview_visibility: togglePreviewVisibility(current.preview_visibility, kind, id) }));
     setSaved("Cambios pendientes");
@@ -174,7 +206,7 @@ export default function Dashboard() {
   if (error) return <Shell role={role} patronImageUrl={parish.patron_image_url}><State text={`Error al cargar: ${error}`} /></Shell>;
   return <Shell role={role} patronImageUrl={parish.patron_image_url} onLogout={async () => { await supabase?.auth.signOut(); router.push("/login"); }}>
     {pathname === "/" && <Home masses={masses.filter((m) => canViewCommission(role, m.status))} people={people} services={services} massTimes={massTimes} parishId={parish.id} />}
-    {pathname.startsWith("/comisiones") && <Commissions role={role} path={pathname} masses={masses} mass={mass} setMass={setMass} massTimes={massTimes} services={services} categories={categories} assignments={assignments} setAssignments={setAssignments} peopleFor={peopleFor} personName={(id) => label(people.find((p) => p.id === id))} query={query} setQuery={setQuery} canEdit={canEditCurrent && (!["published", "finished"].includes(originalStatus) || editingUnlocked)} canManage={canEditCurrent} onUnlock={() => { if (originalStatus !== "published" || window.confirm("Esta comisión ya está confirmada. ¿Deseas modificarla?")) setEditingUnlocked(true); }} onStatusChange={(status) => { if (window.confirm(`¿Cambiar la comisión a ${statusLabel(status)}? Se guardarán los cambios actuales.`)) void saveMass(status); }} saved={saved} onSave={() => void saveMass()} onDuplicate={() => { setMass({ ...mass, id: undefined, mass_date: "2026-10-13" }); router.push("/comisiones/nueva"); }} onChange={changeAssignment} onVisibilityChange={changeVisibility} previewRef={previewRef} parish={parish} settings={settings} onDownload={() => void exportPng(true)} onShare={() => void shareImage()} assignmentTools={canEditCurrent && (!["published", "finished"].includes(originalStatus) || editingUnlocked) && mass.parish_id === parish.id ? <AutoAssignmentControls key={`${mass.id ?? "new"}:${mass.mass_date}:${mass.mass_time_id}`} parishId={parish.id} massId={mass.id} date={mass.mass_date} massTimeId={mass.mass_time_id} time={massTimes.find((time) => time.id === mass.mass_time_id)?.time ?? ""} people={people} services={services} categories={categories} assignments={assignments} allowMultipleServices={settings.allow_multiple_services} onGenerated={(next) => { setAssignments(next); setSaved("Cambios pendientes"); setQuery(""); }}/> : null} />}
+    {pathname.startsWith("/comisiones") && <Commissions role={role} path={pathname} masses={masses} mass={mass} setMass={setMass} massTimes={massTimes} services={services} categories={categories} assignments={assignments} setAssignments={setAssignments} peopleFor={peopleFor} personName={assignmentName} externalNames={externalNames} onExternalName={changeExternalName} query={query} setQuery={setQuery} canEdit={canEditCurrent && (!["published", "finished"].includes(originalStatus) || editingUnlocked)} canManage={canEditCurrent} onUnlock={() => { if (originalStatus !== "published" || window.confirm("Esta comisión ya está confirmada. ¿Deseas modificarla?")) setEditingUnlocked(true); }} onStatusChange={(status) => { if (window.confirm(`¿Cambiar la comisión a ${statusLabel(status)}? Se guardarán los cambios actuales.`)) void saveMass(status); }} saved={saved} onSave={() => void saveMass()} onDuplicate={() => { setMass({ ...mass, id: undefined, mass_date: "2026-10-13" }); router.push("/comisiones/nueva"); }} onChange={changeAssignment} onVisibilityChange={changeVisibility} previewRef={previewRef} parish={parish} settings={settings} onDownload={() => void exportPng(true)} onShare={() => void shareImage()} assignmentTools={canEditCurrent && (!["published", "finished"].includes(originalStatus) || editingUnlocked) && mass.parish_id === parish.id ? <AutoAssignmentControls key={`${mass.id ?? "new"}:${mass.mass_date}:${mass.mass_time_id}`} parishId={parish.id} massId={mass.id} date={mass.mass_date} massTimeId={mass.mass_time_id} time={massTimes.find((time) => time.id === mass.mass_time_id)?.time ?? ""} people={people} services={services} categories={categories} assignments={assignments} allowMultipleServices={settings.allow_multiple_services} onGenerated={(next) => { setAssignments(next); setSaved("Cambios pendientes"); setQuery(""); }}/> : null} />}
     {pathname.startsWith("/servidores") && <PeopleView parishId={parish.id} canEdit={permissionsFor(role).editPeople} personId={personId} people={people} services={services} categories={categories} reload={loadAll} />}
     {pathname === "/admin/servicios" && <ServicesAdmin canAdmin={canAdmin} categories={categories} services={services} reload={loadAll} />}
     {pathname === "/admin/horarios" && <TimesAdmin canAdmin={canAdmin} massTimes={massTimes} reload={loadAll} />}
@@ -256,7 +288,7 @@ function Home({ masses, people, services, massTimes, parishId }: { masses: Mass[
 }
 function Stat({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) { return <div className="flex items-center gap-4 rounded-lg border bg-white p-5"><span className="text-[#13263d]">{icon}</span><div><p className="text-xs uppercase text-slate-500">{label}</p><p className="text-2xl font-black text-[#13263d]">{value}</p></div></div>; }
 
-function Commissions(props: { role?: string; path: string; masses: Mass[]; mass: Mass; setMass: React.Dispatch<React.SetStateAction<Mass>>; massTimes: MassTime[]; services: Service[]; categories: Category[]; assignments: AssignmentMap; setAssignments: (a: AssignmentMap) => void; peopleFor: (s: Service) => Array<Person & { state: string }>; personName: (id: string) => string; query: string; setQuery: (q: string) => void; canEdit: boolean; canManage?: boolean; onUnlock?: () => void; onStatusChange?: (status: string) => void; saved: string; onSave: () => void; onDuplicate: () => void; onChange: (s: Service, i: number, p: string) => void; onVisibilityChange?: (kind: "category" | "service", id: string) => void; previewRef: React.RefObject<HTMLDivElement | null>; parish: Parish; settings: SettingsRow; onDownload: () => void; onShare: () => void; assignmentTools?: React.ReactNode }) {
+function Commissions(props: { role?: string; path: string; masses: Mass[]; mass: Mass; setMass: React.Dispatch<React.SetStateAction<Mass>>; massTimes: MassTime[]; services: Service[]; categories: Category[]; assignments: AssignmentMap; setAssignments: (a: AssignmentMap) => void; peopleFor: (s: Service) => Array<Person & { state: string }>; personName: (id: string) => string; externalNames: Record<string, string>; onExternalName: (s: Service, i: number, name: string) => void; query: string; setQuery: (q: string) => void; canEdit: boolean; canManage?: boolean; onUnlock?: () => void; onStatusChange?: (status: string) => void; saved: string; onSave: () => void; onDuplicate: () => void; onChange: (s: Service, i: number, p: string) => void; onVisibilityChange?: (kind: "category" | "service", id: string) => void; previewRef: React.RefObject<HTMLDivElement | null>; parish: Parish; settings: SettingsRow; onDownload: () => void; onShare: () => void; assignmentTools?: React.ReactNode }) {
   const [dateFilter, setDateFilter] = useState("");
   const [timeFilter, setTimeFilter] = useState("");
   const [personFilter, setPersonFilter] = useState("");
@@ -345,7 +377,15 @@ function Commissions(props: { role?: string; path: string; masses: Mass[]; mass:
       <p role="status" aria-live="polite" className="mt-3 text-sm text-slate-600">{liturgyStatus}</p>
       {props.assignmentTools}
       <div className="relative my-5"><Search className="absolute left-3 top-3 text-slate-400" size={17}/><input className="w-full rounded-lg border bg-slate-50 py-2.5 pl-10" placeholder="Buscar servidor..." value={props.query} onChange={(e) => props.setQuery(e.target.value)}/></div>
-      {props.categories.map((cat) => <div key={cat.id} className="mb-5"><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="text-xs font-black uppercase tracking-wide text-[#b18b4a]">{cat.name}</h2>{props.canEdit && <button type="button" className="text-xs font-semibold text-[#13263d] underline" onClick={() => props.onVisibilityChange?.("category", cat.id)}>{isCategoryVisible(props.mass.preview_visibility, cat.id) ? "Ocultar en preview" : "Mostrar en preview"}</button>}</div>{props.services.filter((s) => s.active && s.category_id === cat.id).map((s) => <div key={s.id} className="mb-3 rounded-lg border bg-slate-50 p-3"><div className="mb-2 flex justify-between"><b>{s.name}</b><div className="flex flex-wrap gap-2">{props.canEdit && <button type="button" className="text-xs font-semibold text-[#13263d] underline" onClick={() => props.onVisibilityChange?.("service", s.id)}>{isServiceVisible(props.mass.preview_visibility, s.id) ? "Ocultar en preview" : "Mostrar en preview"}</button>}{s.allow_multiple_people && !hasFixedAssignmentCount(s) && props.canEdit && <button onClick={() => props.setAssignments({ ...props.assignments, [s.id]: [...(props.assignments[s.id] ?? []), ""] })} className="text-sm font-bold text-[#13263d]">Agregar</button>}</div></div>{fixedServiceText(s) && <p>Todos</p>}{Array.from({ length: getRequiredAssignmentCount(s, props.assignments[s.id]?.length ?? 0) }).map((_, i) => <select key={`${s.id}-${i}`} disabled={!props.canEdit} aria-label={`${s.name} - Servidor ${i + 1}`} className="mb-2 w-full min-w-0 rounded-lg border bg-white p-2" value={props.assignments[s.id]?.[i] ?? ""} onChange={(e) => props.onChange(s, i, e.target.value)}><option value="">No disponible / sin asignar</option>{props.peopleFor(s).filter((p) => !(props.assignments[s.id] ?? []).some((id, index) => index !== i && id === p.id)).map((p) => { const assignedServices = assignedMassServiceNames(props.assignments, s.id, p.id, props.services); return <option key={p.id} value={p.id}>{p.display_name || `${p.first_name} ${p.last_name}`} - {assignedServices.length ? `Asignado a ${assignedServices.join(", ")}` : p.state}</option>; })}</select>)}{getRequiredAssignmentCount(s, props.assignments[s.id]?.length) > (props.assignments[s.id] ?? []).filter(Boolean).length && <p role="status" className="text-sm text-amber-800">Faltan {getRequiredAssignmentCount(s, props.assignments[s.id]?.length) - (props.assignments[s.id] ?? []).filter(Boolean).length} servidores para completar {s.name}.</p>}</div>)}</div>)}
+      {props.categories.map((cat) => <div key={cat.id} className="mb-5"><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="text-xs font-black uppercase tracking-wide text-[#b18b4a]">{cat.name}</h2>{props.canEdit && <button type="button" className="text-xs font-semibold text-[#13263d] underline" onClick={() => props.onVisibilityChange?.("category", cat.id)}>{isCategoryVisible(props.mass.preview_visibility, cat.id) ? "Ocultar en preview" : "Mostrar en preview"}</button>}</div>{props.services.filter((s) => s.active && s.category_id === cat.id).map((s) => <div key={s.id} className="mb-3 rounded-lg border bg-slate-50 p-3"><div className="mb-2 flex justify-between"><b>{s.name}</b><div className="flex flex-wrap gap-2">{props.canEdit && <button type="button" className="text-xs font-semibold text-[#13263d] underline" onClick={() => props.onVisibilityChange?.("service", s.id)}>{isServiceVisible(props.mass.preview_visibility, s.id) ? "Ocultar en preview" : "Mostrar en preview"}</button>}{s.allow_multiple_people && !hasFixedAssignmentCount(s) && props.canEdit && <button onClick={() => props.setAssignments({ ...props.assignments, [s.id]: [...(props.assignments[s.id] ?? []), ""] })} className="text-sm font-bold text-[#13263d]">Agregar</button>}</div></div>{fixedServiceText(s) && <p>Todos</p>}{Array.from({ length: getRequiredAssignmentCount(s, props.assignments[s.id]?.length ?? 0) }).map((_, i) => <CommissionAssignmentPicker key={`${s.id}-${i}`} label={`${s.name} - Servidor ${i + 1}`}
+  disabled={!props.canEdit} value={props.assignments[s.id]?.[i] ?? ""}
+  externalName={props.externalNames[props.assignments[s.id]?.[i] ?? ""]}
+  currentLabel={props.personName(props.assignments[s.id]?.[i] ?? "")}
+  options={props.peopleFor(s).filter((p) => !(props.assignments[s.id] ?? []).some((id, index) => index !== i && id === p.id)).map((p) => {
+    const assignedServices = assignedMassServiceNames(props.assignments, s.id, p.id, props.services);
+    return { id: p.id, label: `${p.display_name || `${p.first_name} ${p.last_name}`} - ${assignedServices.length ? `Asignado a ${assignedServices.join(", ")}` : p.state}` };
+  })}
+  onChange={(id) => props.onChange(s, i, id)} onExternalName={(name) => props.onExternalName(s, i, name)}/>)}{getRequiredAssignmentCount(s, props.assignments[s.id]?.length) > (props.assignments[s.id] ?? []).filter(Boolean).length && <p role="status" className="text-sm text-amber-800">Faltan {getRequiredAssignmentCount(s, props.assignments[s.id]?.length) - (props.assignments[s.id] ?? []).filter(Boolean).length} servidores para completar {s.name}.</p>}</div>)}</div>)}
       <Field label="Notas"><textarea disabled={!props.canEdit} rows={3} value={props.mass.notes ?? ""} onChange={(e) => props.setMass({ ...props.mass, notes: e.target.value })}/></Field>
       {props.canEdit && <div className="mt-5 flex flex-wrap gap-2"><button onClick={props.onSave} className="inline-flex min-h-11 items-center gap-2 rounded-lg primary bg-[#13263d] px-4 text-sm font-bold text-white"><Save size={17}/> Guardar</button><button onClick={props.onDuplicate} className="inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 text-sm font-bold"><Copy size={17}/> Duplicar</button><button type="button" className="button-link border bg-white" onClick={() => { const panel = document.getElementById("preview-accordion") as HTMLDetailsElement | null; if (panel) { panel.open = true; panel.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>Preview</button></div>}
     </details>}
