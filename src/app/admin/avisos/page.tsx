@@ -90,6 +90,16 @@ export default function NoticeAdminPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo enviar."); }
     finally { setBusy(false); }
   }
+  async function copyNotice(notice: Notice) {
+    setError(""); setMessage("");
+    const text = `${notice.title}\n\n${notice.description}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage("Aviso copiado. Ya puedes pegarlo en WhatsApp.");
+    } catch {
+      window.prompt("Copia el aviso para enviarlo por WhatsApp.", text);
+    }
+  }
   function personLabel(person: Person) { return person.display_name || `${person.first_name} ${person.last_name}`.trim(); }
   const classOptions = SERVER_CLASSES as readonly { id: ServerClassId; label: string }[];
 
@@ -116,7 +126,11 @@ export default function NoticeAdminPage() {
     {loading ? <p role="status">Cargando avisos...</p> : notices.length ? <div className="space-y-3">{notices.map((notice) => <article key={notice.id} className="rounded-lg border p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold">{notice.status === "draft" ? "Borrador" : notice.status === "published" ? "Publicado" : "Archivado"}</span><span className="ml-2 text-xs font-semibold uppercase text-slate-500">{notice.priority}</span><h3 className="mt-2 text-lg font-bold">{notice.title}</h3></div><div className="flex flex-wrap gap-2"><button disabled={busy} onClick={() => startEdit(notice)}>Editar</button>{notice.status !== "published" && <button className="primary" disabled={busy} onClick={() => setStatus(notice, "published")}>Publicar</button>}{notice.status !== "archived" && <button disabled={busy} onClick={() => setStatus(notice, "archived")}>Archivar</button>}</div></div>
       <p className="mt-2 whitespace-pre-wrap text-sm">{notice.description}</p><p className="mt-2 text-xs text-slate-500">Destinatarios: {notice.audience_type === "all" ? "Todos" : notice.audience_type === "class" ? serverClassLabel(notice.audience_class_id as ServerClassId | null) : "Servidores seleccionados"}</p>
-      {notice.status==="published" && <><button className="mt-3" disabled={busy || (!!notice.expires_at && Date.parse(notice.expires_at)<=Date.now())} onClick={()=>void notifyNow(notice)}>Notificar ahora</button><Audience id={notice.id}/></> }
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={() => void copyNotice(notice)}>Copiar para WhatsApp</button>
+        {notice.status === "published" && <button disabled={busy || (!!notice.expires_at && Date.parse(notice.expires_at)<=Date.now())} onClick={()=>void notifyNow(notice)}>Notificar ahora</button>}
+      </div>
+      {notice.status === "published" && <Audience id={notice.id}/>}
     </article>)}</div> : <p className="text-slate-600">Aún no hay avisos.</p>}
   </section></ModuleShell>;
 }
