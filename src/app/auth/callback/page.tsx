@@ -19,8 +19,8 @@ export default function AuthCallback() {
       if (code) {
         const result = await client.auth.exchangeCodeForSession(code);
         if (result.error) throw new Error("No se pudo verificar el enlace de acceso.");
-      } else if (tokenHash && url.searchParams.get("type") === "invite") {
-        const result = await client.auth.verifyOtp({ token_hash: tokenHash, type: "invite" });
+      } else if (tokenHash && ["invite","recovery"].includes(url.searchParams.get("type")??"")) {
+        const result = await client.auth.verifyOtp({ token_hash: tokenHash, type: url.searchParams.get("type")==="recovery"?"recovery":"invite" });
         if (result.error) throw new Error("La invitacion no es valida o ha vencido.");
       } else if (fragment.get("access_token") && fragment.get("refresh_token")) {
         const result = await client.auth.setSession({ access_token: fragment.get("access_token")!, refresh_token: fragment.get("refresh_token")! });
@@ -39,5 +39,5 @@ export default function AuthCallback() {
     void operation.current.then(() => { if (!cancelled) window.location.replace("/auth/password"); }).catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : "No se pudo completar la invitacion."); });
     return () => { cancelled = true; };
   }, []);
-  return <main className="mx-auto max-w-md p-6"><h1 className="text-2xl font-bold">Acceso a RCCES</h1>{error ? <><p role="alert" className="my-4 text-red-800">{error}</p><Link href="/login">Volver a iniciar sesion</Link></> : <p role="status">Verificando invitacion...</p>}</main>;
+  return <main className="mx-auto max-w-md p-6"><h1 className="text-2xl font-bold">Acceso a RCCES</h1>{error ? <><p role="alert" className="my-4 text-red-800">{error}</p><Link href="/login">Volver a iniciar sesion</Link></> : <p role="status">Verificando acceso...</p>}</main>;
 }

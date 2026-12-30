@@ -45,6 +45,11 @@ export function AutoAssignmentControls(props: Props) {
     try {
       const data = await loadAutoAssignData(client, props.parishId, props.date, controller.signal);
       if (controller.signal.aborted) return;
+      if(props.massId && typeof client.rpc==="function"){
+        const replies=await client.rpc("service_responses").eq("mass_id",props.massId).abortSignal(controller.signal);
+        if(replies.error)throw new Error("No se pudieron verificar las respuestas.");
+        for(const row of replies.data??[])if(row.attending===false)data.availability.push({person_id:row.person_id,mass_date:props.date,mass_time_id:props.massTimeId,mass_id:props.massId,status:"unavailable"});
+      }
       const visiblePeople = new Map(props.people.map((person) => [person.id, person]));
       const visibleServices = new Set(props.services.map((service) => service.id));
       const input = {

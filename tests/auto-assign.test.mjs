@@ -14,6 +14,7 @@ function loadTs(path, overrides = {}, globals = {}, suffix = "") {
   vm.runInNewContext(compiled, {
     exports: testModule.exports, module: testModule,
     require: (name) => name in overrides ? overrides[name]
+      : name.startsWith("@/components/") ? loadTs(`../src/components/${name.slice(13)}.tsx`, overrides)
       : name.startsWith("@/lib/") ? loadTs(`../src/lib/${name.slice(6)}.ts`)
       : name.startsWith("./") ? loadTs(`../src/lib/${name.slice(2)}.ts`)
       : require(name),
@@ -244,13 +245,13 @@ test("generated values appear in enabled selects and still call the manual edit 
   const props = {
     path: "/comisiones/nueva", mass: { mass_date: "2026-10-18", mass_time_id: "time1", title: "Test", status: "draft" },
     categories: [{ id: "c", name: "Category" }], services: [{ ...service(), category_id: "c" }],
-    massTimes: [], settings: {}, assignments: generated, query: "", canEdit: true, saved: "Pending",
+    massTimes: [], settings: {}, parish:{name:"Test"},personName:id=>id,assignments: generated, query: "", canEdit: true, saved: "Pending",
     peopleFor: () => ["a", "b"].map((id) => ({ id, first_name: id, last_name: "", state: "Disponible" })),
     onChange: (s, index, value) => { generated[s.id][index] = value; },
   };
   function findSelect(node) {
     if (!node || typeof node !== "object") return null;
-    if (node.type === "select" && node.key === "reading-0") return node;
+    if (node.type?.name === "CommissionAssignmentPicker" && node.key === "reading-0") return node;
     for (const child of [node.props?.children].flat(Infinity)) {
       const found = findSelect(child); if (found) return found;
     }
@@ -259,9 +260,9 @@ test("generated values appear in enabled selects and still call the manual edit 
   const select = findSelect(Commissions(props));
   assert(select); assert.equal(select.props.disabled, false);
   assert.equal(select.props.value, generated.reading[0]);
-  select.props.onChange({ target: { value: "manual" } });
+  select.props.onChange("manual");
   assert.equal(generated.reading[0], "manual");
-  select.props.onChange({ target: { value: "" } });
+  select.props.onChange("");
   assert.equal(generated.reading[0], "");
 });
 
@@ -857,7 +858,7 @@ test("server summary ignores search, updates with filters and data, and keeps em
   change(view.tree, "Estado de servidores", "inactive");
   view = render();
   assert(view.html.includes("1/1 servidores inactivos en esta clase"));
-  change(view.tree, "Nombre o email", "Nobody");
+  change(view.tree, "Nombre, teléfono o email", "Nobody");
   view = render();
   assert(view.html.includes("No hay servidores que coincidan"));
   assert(view.html.includes("1/1 servidores inactivos en esta clase"));
@@ -866,7 +867,7 @@ test("server summary ignores search, updates with filters and data, and keeps em
   view = render();
   assert(view.html.includes("1 servidores inactivos en total"));
   change(view.tree, "Estado de servidores", "all");
-  change(render().tree, "Nombre o email", "ana@example.test");
+  change(render().tree, "Nombre, teléfono o email", "ana@example.test");
   view = render();
   assert(view.html.includes("Ana") && !view.html.includes("Bea") && !view.html.includes("Cora"));
   assert(view.html.includes("3 servidores en total"));
@@ -880,11 +881,11 @@ test("server rows keep navigation and four desktop columns with mobile wrapping"
   const React = require("react");
   const html = require("react-dom/server").renderToStaticMarkup(React.createElement(listComponents.PeopleView, {
     parishId: "p1", canEdit: true, categories: [], services: [], reload: () => {},
-    people: [{ id: "ana", parish_id: "p1", first_name: "Ana", last_name: "Castelo", email: "verylong@example.test", active: true, class_id: "crecimiento-jovenes-1", services: [] }],
+    people: [{ id: "ana", parish_id: "p1", first_name: "Ana", last_name: "Castelo", phone:"6641234567",email: "verylong@example.test", active: true, class_id: "crecimiento-jovenes-1", services: [] }],
   }));
   assert.match(html, /href="\/servidores\/ana"/);
   assert.match(html, /<b[^>]*>Ana Castelo<\/b>/);
-  assert(html.includes("verylong@example.test") && html.includes("Crecimiento Jóvenes 1"));
+  assert(html.includes("6641234567") && !html.includes("verylong@example.test") && html.includes("Crecimiento Jóvenes 1"));
   assert(html.includes("lg:grid-cols-[") && html.includes("grid-cols-[minmax(0,1fr)_auto]"));
   assert(html.includes("break-all") && html.includes("break-words") && html.includes("min-w-0"));
   assert(html.includes("Nuevo servidor"));

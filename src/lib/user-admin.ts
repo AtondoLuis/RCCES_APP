@@ -102,6 +102,7 @@ export async function inviteAppUser(context: Context, body: unknown) {
     const issue = parsed.error.issues[0];
     const field = issue.path[0];
     const detail = field === "email" ? "Ingresa un email valido (nombre@dominio.com)."
+      : field === "email" ? "Ingresa un correo válido."
       : field === "full_name" ? "Ingresa el nombre del usuario (maximo 150 caracteres)."
       : field === "role" ? "Selecciona un rol valido."
       : field === "person_id" ? "Selecciona un servidor valido de la lista o deja Sin vincular."
@@ -160,6 +161,7 @@ export async function createPhoneInvitation(context: Context, body: unknown) {
     const issue = parsed.error.issues[0];
     const field = issue.path[0];
     const detail = field === "phone_contact" ? "Ingresa un celular mexicano de 10 dígitos."
+      : field === "email" ? "Ingresa un correo válido."
       : field === "full_name" ? "Ingresa el nombre del usuario (máximo 150 caracteres)."
       : field === "role" ? "Selecciona un rol válido."
       : field === "person_id" ? "Selecciona un servidor válido de la lista o deja Sin vincular."
@@ -195,7 +197,7 @@ export async function createPhoneInvitation(context: Context, body: unknown) {
       role: existing.data.role,
       active: existing.data.active,
       person_id: existing.data.person_id,
-      phone_contact: input.phone_contact ?? existing.data.phone_contact,
+      phone_contact: existing.data.phone_contact,
     };
   } else if (!invite.full_name || !input.role || invite.active !== true) {
     throw new AccessError(400, "Para invitar un usuario nuevo, captura nombre y rol y déjalo activo.");
@@ -226,6 +228,7 @@ export async function createPhoneInvitation(context: Context, body: unknown) {
     person_id: invite.person_id,
     phone,
     code_hash: codeHash,
+    ...(profileId?{expires_at:new Date(Date.now()+30*60000).toISOString()}:{}),
     created_by: context.actorId,
   }).select("id,expires_at").single();
   if (inserted.error || !inserted.data) {

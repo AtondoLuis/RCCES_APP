@@ -1,4 +1,5 @@
 "use client";
+import {Celebration,useMonth} from "@/components/celebration";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ModuleShell } from "@/components/module-shell";
@@ -131,6 +132,7 @@ export default function AgendaPage() {
 
   useEffect(() => { if (selected) reminderFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [selected]);
 
+  const liturgy=useMonth(month);
   const first = month ? utcDate(month + "-01") : null;
   const offset = first ? (first.getUTCDay() + 6) % 7 : 0;
   const days = month ? new Date(utcDate(moveMonth(month, 1) + "-01").getTime() - 86400000).getUTCDate() : 0;
@@ -218,7 +220,7 @@ export default function AgendaPage() {
         {Array.from({ length: days }, (_, i) => {
           const date = month + "-" + String(i + 1).padStart(2, "0");
           const count = events.filter((item) => item.date === date).length;
-          return <button key={date} aria-label={date + ", " + count + " eventos"} aria-pressed={day === date}
+          return <button style={{borderBottom:"4px solid "+(liturgy(date).color??"transparent")}} title={liturgy(date).label} key={date} aria-label={date + ", "+liturgy(date).label+", " + count + " eventos"} aria-pressed={day === date}
             onClick={() => { setDay(day === date ? "" : date); setSelected(null); setEventForm(null); }}
             className={"min-h-12 rounded border px-1 py-1 text-sm " + (day === date ? "bg-[#13263d] text-white" : date === today ? "border-amber-500 bg-amber-50" : "bg-white")}>
             <span>{i + 1}</span>{count > 0 && <span className="block text-xs font-bold">{count} •</span>}{events.some((item) => item.date === date && item.kind === "birthday") && <span aria-label="Hay cumpleaños" className="block text-xs">🎂</span>}
@@ -226,6 +228,7 @@ export default function AgendaPage() {
         })}
       </div>
     </section>}
+    {day && <Celebration key={day} date={day} label={liturgy(day).label}/> }
     {eventForm && manage && <form className="card-panel space-y-3 p-4 sm:p-6" onSubmit={(e) => void saveEvent(e)}>
       <h2 className="text-xl font-bold">{editing ? "Editar evento" : "Nuevo evento"}</h2>
       <label>Tipo de evento<select required value={eventForm.type} onChange={(e) => setEventForm({ ...eventForm, type: e.target.value })}>

@@ -1,4 +1,5 @@
 "use client";
+import {QRCodeSVG} from "qrcode.react";
 import { useCallback, useEffect, useState } from "react";
 import { Shell } from "@/components/dashboard";
 import { APP_PERMISSIONS, APP_ROLES, type AppPermission, type AppRole } from "@/lib/permissions";
@@ -96,6 +97,8 @@ export default function UsersAdmin() {
     {error && <p role="alert" className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
     {message && <p role="status" className="mb-4 text-emerald-800">{message}</p>}
     {generatedInvitation && <div className="mb-5 rounded-lg border border-emerald-300 bg-emerald-50 p-4">
+      <QRCodeSVG className="bg-white p-2" size={180} value={window.location.origin+"/aceptar-invitacion#codigo="+encodeURIComponent(generatedInvitation.code)}/>
+      <button onClick={async()=>{try{await navigator.clipboard.writeText(window.location.origin+"/aceptar-invitacion#codigo="+encodeURIComponent(generatedInvitation.code));setMessage("Enlace copiado. Entrégalo solo al titular.")}catch{setError("Copia el código manualmente.")}}}>Copiar enlace privado</button>
       <p className="font-bold">Código para {generatedInvitation.full_name}</p>
       <p className="text-sm text-slate-700">Celular: {generatedInvitation.phone}</p>
       <div className="my-3 flex flex-wrap items-center gap-2"><code className="break-all rounded bg-white px-3 py-2 text-lg font-bold tracking-wider">{generatedInvitation.code}</code><button type="button" onClick={() => void copyInvitationCode()}>Copiar código</button></div>
@@ -129,7 +132,7 @@ export default function UsersAdmin() {
         <b className="break-words">{user.full_name || "Sin nombre"}</b><span className="break-all">{user.email || "Sin email"}</span><span>{user.role}</span>
         <span className="font-semibold">{!user.active ? "Inactivo" : user.role === "ADMIN" ? "Activo · correo" : user.phone_verified_at ? "Activo · celular" : "Pendiente de activar celular"}</span>
         <span>{personName(user.person_id)}<br/><span className="text-xs text-slate-500">{user.phone_contact || "Sin celular"} · {user.phone_verified_at ? "Verificado" : "No verificado"}</span></span><span>{user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString("es-MX") : "No disponible"}</span>
-        <div className="flex flex-wrap gap-2"><button disabled={busy} onClick={() => { setForm({ ...user, full_name: user.full_name || "", email: user.email || "", person_id: user.person_id || "", phone_contact: user.phone_contact || "", permission_overrides: user.permission_overrides || [] }); setError(""); }}>Editar</button>{user.role !== "ADMIN" && <button disabled={busy || !user.phone_contact} title={!user.phone_contact ? "Captura primero un celular" : undefined} onClick={() => void generateInvitation(user)}>Crear código</button>}<button disabled={busy} onClick={() => toggle(user)}>{user.active ? "Desactivar" : "Reactivar"}</button></div>
+        <div className="flex flex-wrap gap-2"><button disabled={busy} onClick={() => { setForm({ ...user, full_name: user.full_name || "", email: user.email || "", person_id: user.person_id || "", phone_contact: user.phone_contact || "", permission_overrides: user.permission_overrides || [] }); setError(""); }}>Editar</button>{user.role !== "ADMIN" && <button disabled={busy || !user.phone_contact} title={!user.phone_contact ? "Captura primero un celular" : undefined} onClick={() => {if(confirm("Verifica la identidad y el celular registrado de "+user.full_name+". El código anterior dejará de funcionar. ¿Generar enlace por 30 minutos?"))void generateInvitation(user)}}>{user.phone_verified_at?"Recuperar acceso":"Crear código"}</button>}<button disabled={busy} onClick={() => toggle(user)}>{user.active ? "Desactivar" : "Reactivar"}</button></div>
       </article>)}</div>
       {!users.length && <p className="py-4">No hay usuarios para mostrar.</p>}
       <div className="mt-5 flex items-center gap-3"><button disabled={page === 0 || busy} onClick={() => { setLoading(true); setError(""); setPage(page - 1); }}>Anterior</button><span>Página {page + 1} · {total} usuarios</span><button disabled={(page + 1) * 50 >= total || busy} onClick={() => { setLoading(true); setError(""); setPage(page + 1); }}>Siguiente</button></div>

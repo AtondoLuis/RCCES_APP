@@ -1,4 +1,5 @@
 "use client";
+import {PeriodReport} from "@/components/period-report";
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ModuleShell } from "@/components/module-shell";
@@ -246,6 +247,7 @@ export default function AttendancePage(){
    })}</section>
  </>;
  return <ModuleShell>
+  <PeriodReport kind="Asistencias"/>
   <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-bold uppercase tracking-wide text-[#b18b4a]">Comunidad</p><h1 className="text-2xl font-bold">Asistencias</h1></div>{selectedActivity&&<div className="no-print flex gap-2"><button className="border bg-white" onClick={exportAttendanceCsv}>Exportar CSV</button><button className="border bg-white" onClick={()=>window.print()}>Exportar PDF</button></div>}</div>
   {error&&<div className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
   {saved&&<div className="mb-4 rounded border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{saved}</div>}

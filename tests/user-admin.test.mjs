@@ -32,19 +32,20 @@ function harness(role = 'ADMIN', active = true) {
     { id: uuid(2), role: 'LECTOR', active: true, parish_id: uuid(10), full_name: 'Reader', email: 'reader@example.test' },
     { id: uuid(3), role: 'ADMIN', active: true, parish_id: uuid(11), full_name: 'Foreign', email: 'foreign@example.test' },
   ];
-  const records = { profiles, people: [{ id: uuid(20), parish_id: uuid(10), first_name: 'Juan', last_name: 'Perez' }, { id: uuid(21), parish_id: uuid(11), first_name: 'Ana', last_name: 'Other' }] };
+  const records = { phone_invitations:[], profiles, people: [{ id: uuid(20), parish_id: uuid(10), first_name: 'Juan', last_name: 'Perez' }, { id: uuid(21), parish_id: uuid(11), first_name: 'Ana', last_name: 'Other' }] };
   const calls = [], invitations = [], authUsers = [];
   function from(table) {
     const call = { table, filters: [], patch: null, insert: null, range: null }; calls.push(call);
     function result(single) {
       let rows = (records[table] || []).filter((r) => call.filters.every(([key,value]) => r[key] === value));
-      if (call.insert) { records[table].push(call.insert); rows = [call.insert]; }
+      if(call.exclude)rows=rows.filter(r=>r[call.exclude[0]]!==call.exclude[1]);
+      if (call.insert) { call.insert.id ??= uuid(99); records[table].push(call.insert); rows = [call.insert]; }
       if (call.patch) rows.forEach((r) => Object.assign(r, call.patch));
       const count = rows.length;
       if (call.range) rows = rows.slice(call.range[0],call.range[1]+1);
       return { data: single ? rows[0] ?? null : rows, error: null, count };
     }
-    return { select() { return this; }, eq(k,v) { call.filters.push([k,v]); return this; }, in(k,values) { call.filters.push([k,values]); return this; }, order() { return this; }, limit() { return this; }, range(a,b) { call.range=[a,b]; return this; },
+    return { is(k,v){return this.eq(k,v)},neq(k,v){call.exclude=[k,v];return this},single(){return Promise.resolve(result(true))},select() { return this; }, eq(k,v) { call.filters.push([k,v]); return this; }, in(k,values) { call.filters.push([k,values]); return this; }, order() { return this; }, limit() { return this; }, range(a,b) { call.range=[a,b]; return this; },
       update(patch) { call.patch = patch; return this; }, insert(row) { call.insert=row; return this; }, maybeSingle() { return Promise.resolve(result(true)); },
       then(ok,bad) { return Promise.resolve(result(false)).then(ok,bad); } };
   }
@@ -69,7 +70,7 @@ function harness(role = 'ADMIN', active = true) {
   return { profiles, records, calls, invitations, authUsers, client, load,
     route: load('src/app/api/admin/usuarios/route.ts'), access: load('src/lib/admin-access.ts') };
 }
-const body = (patch = {}) => ({ email: 'new@example.test', full_name: 'New User', role: 'LECTOR', active: true, person_id: null, ...patch });
+const body = (patch = {}) => ({ phone_contact:'6641234567',email: 'new@example.test', full_name: 'New User', role: 'LECTOR', active: true, person_id: null, ...patch });
 const request = (method, value, origin = 'https://rcces.example') => new Request('https://rcces.example/api/admin/usuarios', { method, headers: { origin, 'Content-Type': 'application/json' }, ...(value ? { body: JSON.stringify(value) } : {}) });
 for (const [role,status] of [['ADMIN',200],['COORDINADOR',403],['LECTOR',403],[null,401]]) {
   test(`users endpoint over HTTP: ${role ?? 'anonymous'} -> ${status}`, async () => {
@@ -80,30 +81,27 @@ for (const [role,status] of [['ADMIN',200],['COORDINADOR',403],['LECTOR',403],[n
     finally { await new Promise((ok,bad) => server.close((e) => e ? bad(e) : ok())); }
   });
 }
-test('ADMIN invitation uses only trusted parish and prepares linked profile', async () => {
-  const h = harness(); const r = await h.route.POST(request('POST',body({ person_id: uuid(20) })));
-  assert.equal(r.status,201); assert.equal(h.invitations.length,1);
-  const profile = h.profiles.find((p) => p.id === uuid(50));
-  assert.equal(profile.parish_id,uuid(10)); assert.equal(profile.person_id,uuid(20));
-  assert.equal(h.invitations[0].options.redirectTo,'https://rcces.example/auth/callback');
-  assert.deepEqual(Object.keys(h.invitations[0].options.data),['full_name']);
+test('ADMIN creates a single-use phone invitation scoped to the parish without persisting its code', async()=>{
+ const h=harness();
+ const r=await h.route.POST(request('POST',body({person_id:uuid(20)})));
+ assert.equal(r.status,201);
+ const invite=h.records.phone_invitations[0],result=await r.json();
+ assert.equal(invite.parish_id,uuid(10));assert.equal(invite.person_id,uuid(20));
+ assert.equal(invite.phone,'+526641234567');assert.equal(invite.code,undefined);
+ assert.ok(result.code);assert.notEqual(result.code,invite.code_hash);assert.equal(h.invitations.length,0);
 });
-test('existing Supabase Auth account is linked without a second invitation or account', async () => {
-  const h=harness(); h.authUsers.push({ id:uuid(55), email:'existing@example.test' });
-  const values=body({ email:'Existing@Example.Test', person_id:uuid(20), phone_contact:'6641234567' });
-  const response=await h.route.POST(request('POST',values));
-  assert.equal(response.status,201);
-  assert.deepEqual(await response.json(),{ id:uuid(55), linked:true });
-  assert.equal(h.invitations.length,0);
-  assert.equal(h.profiles.filter((profile)=>profile.id===uuid(55)).length,1);
-  assert.equal(h.records.profiles.find((profile)=>profile.id===uuid(55)).phone_contact,'+526641234567');
+test('recovery uses only registered phone, expires in 30 minutes and keeps account',async()=>{
+ const h=harness();h.profiles[1].phone_contact='+526641234567';
+ const r=await h.route.POST(request('POST',{profile_id:uuid(2),phone_contact:'6647654321'}));
+ assert.equal(r.status,201);
+ const invite=h.records.phone_invitations[0];assert.equal(invite.profile_id,uuid(2));
+ assert.equal(invite.phone,'+526641234567');assert.ok(Math.abs(Date.parse(invite.expires_at)-Date.now()-1800000)<10000);
+ assert.equal(h.profiles.length,3);
 });
-test('an Auth account already profiled elsewhere is not re-linked or exposed', async () => {
-  const h=harness(); h.authUsers.push({ id:uuid(3), email:'foreign@example.test' });
-  const response=await h.route.POST(request('POST',body({ email:'foreign@example.test' })));
-  assert.equal(response.status,409);
-  assert.match((await response.json()).error,/ya está vinculada/);
-  assert.equal(h.invitations.length,0);
+test('foreign profiles and administrators cannot receive a phone reset',async()=>{
+ const h=harness();
+ for(const [profile_id,expected] of [[uuid(3),404],[uuid(1),400]])assert.equal((await h.route.POST(request('POST',{profile_id}))).status,expected);
+ assert.equal(h.records.phone_invitations.length,0);
 });
 test('arbitrary parish payload, foreign person and nonadmin invites are rejected before Auth admin API', async () => {
   const h = harness();
@@ -278,18 +276,18 @@ test('invitation validation identifies the invalid field and accepts an unlinked
   const invalidEmail = harness();
   const emailResponse = await invalidEmail.route.POST(request('POST', body({ email: 'ana@invalid' })));
   assert.equal(emailResponse.status, 400);
-  assert.match((await emailResponse.json()).error, /email valido/);
+  assert.match((await emailResponse.json()).error, /correo válido/);
   const invalidPerson = harness();
   const personResponse = await invalidPerson.route.POST(request('POST', body({ person_id: 'not-a-uuid' })));
   assert.equal(personResponse.status, 400);
-  assert.match((await personResponse.json()).error, /servidor valido/);
+  assert.match((await personResponse.json()).error, /servidor válido/);
   const valid = harness();
   const invitation = body({ full_name: 'Ana', role: 'COORDINADOR', person_id: '' });
   delete invitation.active;
   const response = await valid.route.POST(request('POST', invitation));
   assert.equal(response.status, 201);
-  assert.equal(valid.invitations.length, 1);
-  assert.equal(valid.profiles.find((profile) => profile.id === uuid(50)).person_id, null);
+  assert.equal(valid.records.phone_invitations.length, 1);
+  assert.equal(valid.records.phone_invitations[0].person_id, null);
 });
 
 test('invitation accepts a linked server with a PostgreSQL-valid legacy UUID', async () => {
@@ -301,5 +299,5 @@ test('invitation accepts a linked server with a PostgreSQL-valid legacy UUID', a
     role: 'COORDINADOR', person_id: legacyId,
   })));
   assert.equal(response.status, 201);
-  assert.equal(h.profiles.find((profile) => profile.id === uuid(50)).person_id, legacyId);
+  assert.equal(h.records.phone_invitations[0].person_id, legacyId);
 });

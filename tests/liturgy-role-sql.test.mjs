@@ -8,7 +8,7 @@ test("SQL migrations: configurable slots, liturgy-only writes, confirmed-only le
   const db = new PGlite();
   try {
     await db.exec(`create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$; create role authenticated; create role anon; create role service_role bypassrls;`);
-    let base = readFileSync(new URL("0001_initial_schema.sql", migrations),"utf8").replace(/^\uFEFF/, "").replace('create extension if not exists "pgcrypto";', "");
+    let base = readFileSync(new URL("0001_initial_schema.sql", migrations),"utf8").replace(/^\uFEFF/, "").replace(/^(create extension if not exists pg_cron|select cron\.schedule).*$/gm, "").replace('create extension if not exists "pgcrypto";', "");
     base = base.slice(0,base.indexOf("insert into storage.buckets")) + base.slice(base.indexOf("alter table public.services add column if not exists stable_key"));
     await db.exec(base);
     await db.query("insert into parishes(id,name) values($1,'Parish'),($2,'Foreign')",[id(100),id(101)]);
@@ -16,7 +16,7 @@ test("SQL migrations: configurable slots, liturgy-only writes, confirmed-only le
     for (const [offset,key,name] of [[0,"colecta","Colecta"],[1,"ofrenda","Ofrenda - Pan y Vino"],[2,"reading","Primera Lectura"],[3,"bienvenida","Bienvenida"],[4,"limpieza-hombres","Limpieza"]]) {
       await db.query("insert into services(id,category_id,name,slug,stable_key) values($1,$2,$3,$4,$4)",[id(500+offset),id(400),name,key]);
     }
-    for (const name of readdirSync(migrations).filter((name) => name.endsWith(".sql") && name !== "0001_initial_schema.sql").sort()) await db.exec(readFileSync(new URL(name,migrations),"utf8").replace(/^\uFEFF/, ""));
+    for (const name of readdirSync(migrations).filter((name) => name.endsWith(".sql") && name !== "0001_initial_schema.sql").sort()) await db.exec(readFileSync(new URL(name,migrations),"utf8").replace(/^\uFEFF/, "").replace(/^(create extension if not exists pg_cron|select cron\.schedule).*$/gm, ""));
     await db.exec("grant usage on schema public,auth to authenticated; grant select,insert,update,delete on all tables in schema public to authenticated;");
     assert.equal((await db.query("select required_servers from services where id=$1",[id(500)])).rows[0].required_servers,4);
     assert.equal((await db.query("select required_servers from services where id=$1",[id(501)])).rows[0].required_servers,2);
@@ -48,21 +48,22 @@ test("SQL migrations: configurable slots, liturgy-only writes, confirmed-only le
     await assert.rejects(db.query("insert into services(category_id,name) values($1,'Forbidden')",[id(400)]));
     await assert.rejects(db.query("insert into mass_assignments(mass_id,service_id,person_id) values($1,$2,$3)",[id(600),id(502),id(202)]));
     assert.equal((await db.query("update masses set title='Forbidden' where id=$1 returning id",[id(602)])).rows.length,0);
-    const save = (status) => db.query("select save_mass_with_assignments($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as id",[id(700),id(100),"2026-11-01",id(300),"New Mass",null,null,status,null,null,null,null,null,JSON.stringify([{service_id:id(502),person_id:id(200),display_order:0},{service_id:id(504),person_id:id(200),display_order:0},{service_id:id(503),person_id:id(201),display_order:0}])]);
-    assert.equal((await save("draft")).rows[0].id,id(700));
-    assert.equal((await save("published")).rows[0].id,id(700));
-    assert.equal((await db.query("select * from mass_assignments where mass_id=$1",[id(700)])).rows.length,1);
-    assert.equal((await db.query("select * from cleaning_assignments where mass_id=$1",[id(700)])).rows.length,1);
+    let savedId=null;
+    const save = (status) => db.query("select save_mass_with_assignments($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) as id",[savedId,id(100),"2026-11-01",id(300),"New Mass",null,null,status,null,null,null,null,null,JSON.stringify([{service_id:id(502),person_id:id(200),display_order:0},{service_id:id(504),person_id:id(200),display_order:0},{service_id:id(503),person_id:id(201),display_order:0}])]);
+    savedId=(await save("draft")).rows[0].id;assert.ok(savedId);
+    assert.equal((await save("published")).rows[0].id,savedId);
+    assert.equal((await db.query("select * from mass_assignments where mass_id=$1",[savedId])).rows.length,1);
+    assert.equal((await db.query("select * from cleaning_assignments where mass_id=$1",[savedId])).rows.length,1);
     const visibility = { hidden_categories: [id(400)], hidden_services: [id(502)] };
     const savePreview = (value) => db.query("select save_mass_with_preview($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) as id",
-      [id(700),id(100),"2026-11-01",id(300),"New Mass",null,null,"published",null,null,null,null,null,
+      [savedId,id(100),"2026-11-01",id(300),"New Mass",null,null,"published",null,null,null,null,null,
         JSON.stringify([{service_id:id(502),person_id:id(200),display_order:0},{service_id:id(504),person_id:id(200),display_order:0},{service_id:id(503),person_id:id(201),display_order:0}]),JSON.stringify(value)]);
-    assert.equal((await savePreview(visibility)).rows[0].id,id(700));
-    assert.deepEqual((await db.query("select preview_visibility from masses where id=$1",[id(700)])).rows[0].preview_visibility,visibility);
-    assert.equal((await db.query("select * from mass_assignments where mass_id=$1",[id(700)])).rows.length,1);
-    assert.equal((await db.query("select * from cleaning_assignments where mass_id=$1",[id(700)])).rows.length,1);
-    assert.equal((await savePreview({ hidden_categories: [], hidden_services: [] })).rows[0].id,id(700));
-    assert.deepEqual((await db.query("select preview_visibility from masses where id=$1",[id(700)])).rows[0].preview_visibility,{ hidden_categories: [], hidden_services: [] });
+    assert.equal((await savePreview(visibility)).rows[0].id,savedId);
+    assert.deepEqual((await db.query("select preview_visibility from masses where id=$1",[savedId])).rows[0].preview_visibility,visibility);
+    assert.equal((await db.query("select * from mass_assignments where mass_id=$1",[savedId])).rows.length,1);
+    assert.equal((await db.query("select * from cleaning_assignments where mass_id=$1",[savedId])).rows.length,1);
+    assert.equal((await savePreview({ hidden_categories: [], hidden_services: [] })).rows[0].id,savedId);
+    assert.deepEqual((await db.query("select preview_visibility from masses where id=$1",[savedId])).rows[0].preview_visibility,{ hidden_categories: [], hidden_services: [] });
     await assert.rejects(save("finished"));
     await asUser(3);
     assert.equal((await db.query("select * from masses")).rows.length,2);
