@@ -155,10 +155,10 @@ export function Community({
   return (
     <div className="space-y-3">
       {person && (
-        <details id="disponibilidad" className="card-panel p-4">
-          <summary className="font-bold">
+        <section id="disponibilidad" className="card-panel scroll-mt-24 p-4">
+          <h2 className="font-bold">
             Mi disponibilidad · {days.length} días bloqueados
-          </summary>
+          </h2>
           <p className="my-2 text-sm">
             Bloquea el día completo para misa y limpieza. Si ya tienes servicio,
             coordinación verá el conflicto. Al desbloquearlo se conserva tu
@@ -190,7 +190,7 @@ export function Community({
               {d} · Desbloquear
             </button>
           ))}
-        </details>
+        </section>
       )}
       <details className="card-panel p-4">
         <summary className="font-bold">Intenciones de oración</summary>

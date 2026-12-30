@@ -36,6 +36,9 @@ export default function AgendaPage() {
   const [day, setDay] = useState("");
   const [parish, setParish] = useState("");
   const [manage, setManage] = useState(false);
+  const [manageMasses, setManageMasses] = useState(false);
+  const [massError, setMassError] = useState("");
+  const [massView, setMassView] = useState(false);
   const [events, setEvents] = useState<EventItem[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
@@ -67,12 +70,13 @@ export default function AgendaPage() {
     async function loadAccess() {
       const { data: auth, error: authError } = await supabase!.auth.getUser();
       if (authError || !auth.user) throw new Error("No se pudo verificar la sesión.");
-      const [profile, permission] = await Promise.all([
+      const [profile, permission, commissionPermission] = await Promise.all([
         supabase!.from("profiles").select("parish_id").eq("id", auth.user.id).single(),
         supabase!.rpc("has_app_permission", { p_permission: "notices.manage" }),
+        supabase!.rpc("has_app_permission", { p_permission: "commissions.manage" }),
       ]);
       if (profile.error || !profile.data?.parish_id || permission.error) throw new Error(profile.error?.message || permission.error?.message || "Perfil sin parroquia.");
-      if (active) { setParish(profile.data.parish_id); setManage(permission.data === true); }
+      if (active) { setParish(profile.data.parish_id); setManage(permission.data === true); setManageMasses(commissionPermission.data === true); }
     }
     void loadAccess().catch((e: Error) => { if (active) { setError(e.message); setLoading(false); } });
     return () => { active = false; };
@@ -99,8 +103,9 @@ export default function AgendaPage() {
           .gte("published_at", start + "T00:00:00Z").lt("published_at", end + "T12:00:00Z").order("published_at"),
       ]);
       if (!active) return;
-      const failed = [masses, times, activities, custom, reminderRows, persons, birthdays, notices].find((result) => result.error);
-      if (failed?.error) { setError(failed.error.message); setLoading(false); return; }
+      setMassError(masses.error ? "No se pudieron consultar las misas de Comisiones." : "");
+      const failed = [times, activities, custom, reminderRows, persons, birthdays, notices].some(result => result.error);
+      if (failed) setError("Algunas secciones de la agenda no se pudieron cargar. Actualiza para reintentar.");
       const timeMap = new Map<string, string>((times.data ?? []).map((t) => [t.id as string, t.time as string]));
       const items: EventItem[] = [
         ...((masses.data ?? []) as CalendarMass[]).map((m) => ({ key: "mass:" + m.id, id: m.id, kind: "mass" as const, title: m.title, date: m.mass_date, time: (m.mass_time_id ? timeMap.get(m.mass_time_id) ?? "" : "").slice(0, 5), description: "" })),
@@ -136,6 +141,7 @@ export default function AgendaPage() {
   const first = month ? utcDate(month + "-01") : null;
   const offset = first ? (first.getUTCDay() + 6) % 7 : 0;
   const days = month ? new Date(utcDate(moveMonth(month, 1) + "-01").getTime() - 86400000).getUTCDate() : 0;
+  const monthMasses = events.filter(event => event.kind === "mass");
   const visibleEvents = events.filter((event) => day ? event.date === day : event.date >= today);
   const kinds = { mass: "Misa", activity: "Actividad", event: "Evento", birthday: "Cumpleaños", notice: "Aviso" };
 
@@ -223,7 +229,7 @@ export default function AgendaPage() {
           return <button style={{borderBottom:"4px solid "+(liturgy(date).color??"transparent")}} title={liturgy(date).label} key={date} aria-label={date + ", "+liturgy(date).label+", " + count + " eventos"} aria-pressed={day === date}
             onClick={() => { setDay(day === date ? "" : date); setSelected(null); setEventForm(null); }}
             className={"min-h-12 rounded border px-1 py-1 text-sm " + (day === date ? "bg-[#13263d] text-white" : date === today ? "border-amber-500 bg-amber-50" : "bg-white")}>
-            <span>{i + 1}</span>{count > 0 && <span className="block text-xs font-bold">{count} •</span>}{events.some((item) => item.date === date && item.kind === "birthday") && <span aria-label="Hay cumpleaños" className="block text-xs">🎂</span>}
+            <span>{i + 1}</span>{count > 0 && <span className="block text-xs font-bold">{count} •</span>}{events.some((item) => item.date === date && item.kind === "mass") && <span className="block text-xs font-semibold" aria-label="Hay misa">⛪ Misa</span>}{events.some((item) => item.date === date && item.kind === "birthday") && <span aria-label="Hay cumpleaños" className="block text-xs">🎂</span>}
           </button>;
         })}
       </div>
@@ -245,6 +251,22 @@ export default function AgendaPage() {
       <label>Descripción<textarea maxLength={10000} value={eventForm.description} onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })}/></label>
       <div className="flex gap-2"><button className="primary" disabled={busy}>Guardar evento</button><button type="button" onClick={() => setEventForm(null)}>Cerrar</button></div>
     </form>}
+    <section className="card-panel p-4 sm:p-6">
+      <button type="button" className="flex w-full items-center justify-between gap-3 text-left" aria-expanded={massView} onClick={() => setMassView(!massView)}>
+        <span className="text-lg font-bold">⛪ Misas de Comisiones · {monthMasses.length} este mes</span>
+        <span>{massView ? "Cerrar" : "Ver misas"}</span>
+      </button>
+      {massError && <p role="alert">{massError} <button onClick={() => setRevision(n => n + 1)}>Reintentar</button></p>}
+      {massView && <div className="mt-3 space-y-2">
+        {loading ? <p>Cargando misas…</p> : !monthMasses.length ? <p>No hay misas confirmadas o realizadas este mes.</p> :
+          monthMasses.map(mass => <article key={mass.id} className="rounded-lg border p-3">
+            <p className="text-sm">{dateLabel(mass.date)}{mass.time && " · " + mass.time}</p>
+            <h3 className="font-bold">{mass.title}</h3>
+            <button type="button" className="underline" onClick={() => setDay(mass.date)}>Ver día en agenda</button>
+            {manageMasses && <a className="ml-3 underline" href={"/comisiones/" + mass.id}>Ver comisión</a>}
+          </article>)}
+      </div>}
+    </section>
     <section className="card-panel p-4 sm:p-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-bold">{day ? dateLabel(day) : "Próximos eventos del mes"}</h2>
