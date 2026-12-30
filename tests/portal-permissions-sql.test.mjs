@@ -56,6 +56,8 @@ test("server portal permissions isolate personal records, honor overrides, and s
     assert.deepEqual((await db.query("select title from masses order by title")).rows.map((row) => row.title), ["Comisión propia"]);
     assert.deepEqual((await db.query("select person_id from mass_assignments")).rows.map((row) => row.person_id), [id(10)]);
     assert.deepEqual((await db.query("select title from announcements")).rows.map((row) => row.title), ["Aviso general"]);
+    await assert.rejects(db.query("select claim_notice_push($1)",[noticeId]));
+    await assert.rejects(db.query("select * from notice_push_targets($1)",[noticeId]));
     await db.query("insert into announcement_reads(announcement_id,profile_id) values($1,$2)", [noticeId, id(2)]);
     assert.equal((await db.query("select count(*)::int as count from announcement_reads where profile_id=$1", [id(2)])).rows[0].count, 1);
     assert.equal((await db.query("select has_app_permission('treasury.view') as allowed")).rows[0].allowed, false);
@@ -95,6 +97,15 @@ test("server portal permissions isolate personal records, honor overrides, and s
 
     await db.exec("reset role");
     await db.query("select set_config('test.uid',$1,false)", [id(1)]);
+    await db.exec("set role authenticated");
+    const claim=(await db.query("select claim_notice_push($1) as id",[noticeId])).rows[0].id;
+    assert.ok(claim);
+    await assert.rejects(db.query("select claim_notice_push($1)",[noticeId]),/cinco minutos/);
+    await db.exec("reset role");
+    await db.query("insert into portal_devices(endpoint,owner_id,keys) values('https://fcm.googleapis.com/test',$1,'{}')",[id(2)]);
+    assert.equal((await db.query("select * from notice_push_targets($1)",[claim])).rows.length,0);
+    await db.query("delete from announcement_reads where announcement_id=$1 and profile_id=$2",[noticeId,id(2)]);
+    assert.equal((await db.query("select * from notice_push_targets($1)",[claim])).rows.length,1);
     await db.exec("set role authenticated");
     await db.query("select set_profile_permission_overrides($1,'[]'::jsonb)", [id(2)]);
     assert.equal((await db.query("select count(*)::int as count from permission_audit where target_profile_id=$1", [id(2)])).rows[0].count, 4);
