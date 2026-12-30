@@ -26,7 +26,10 @@ export async function updateSession(request: NextRequest) {
   const isInternal = !isCallback && !isLogin && !isInvitationFlow && !request.nextUrl.pathname.startsWith("/_next") && request.nextUrl.pathname !== "/favicon.ico";
   if (isInternal && !data.user) {
     if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "Inicia sesion para continuar." }, { status: 401 });
-    return NextResponse.redirect(new URL("/login", request.url));
+    const login = new URL("/login", request.url);
+    const notice = request.nextUrl.searchParams.get("aviso");
+    if (request.nextUrl.pathname === "/portal" && notice && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(notice)) login.searchParams.set("aviso", notice);
+    return NextResponse.redirect(login);
   }
   if (data.user && !isCallback && !isInvitationFlow) {
     const { data: profile, error } = await supabase.from("profiles").select("role,active,parish_id").eq("id", data.user.id).maybeSingle();
@@ -70,7 +73,13 @@ export async function updateSession(request: NextRequest) {
       if (result.error) return new NextResponse("No se pudo verificar la comision.", { status: 503 });
       if (!result.data || !canViewCommission(profile!.role, result.data.status)) return new NextResponse("Acceso denegado.", { status: 403 });
     }
-    if (isLogin) return NextResponse.redirect(new URL(profile!.role === "SERVIDOR" ? "/portal" : "/comisiones", request.url));
+    if (isLogin) {
+      const notice = request.nextUrl.searchParams.get("aviso");
+      const target = new URL(notice && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(notice)
+        ? "/portal" : profile!.role === "SERVIDOR" ? "/portal" : "/comisiones", request.url);
+      if (target.pathname === "/portal" && notice && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(notice)) target.searchParams.set("aviso", notice);
+      return NextResponse.redirect(target);
+    }
   }
   return response;
 }

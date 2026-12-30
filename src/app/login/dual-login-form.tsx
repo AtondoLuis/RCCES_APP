@@ -41,7 +41,9 @@ export default function DualLoginForm() {
       await supabase.auth.signOut();
       throw new Error("Esta cuenta debe iniciar sesión con celular y contraseña.");
     }
-    router.replace(profile.role === "SERVIDOR" ? "/portal" : "/comisiones");
+    const notice = new URLSearchParams(window.location.search).get("aviso");
+    router.replace(notice && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(notice)
+      ? "/portal?aviso=" + encodeURIComponent(notice) : profile.role === "SERVIDOR" ? "/portal" : "/comisiones");
     router.refresh();
   }
 
