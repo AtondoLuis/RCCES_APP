@@ -48,6 +48,12 @@ export default function PortalPage() {
   const [dailyReadings, setDailyReadings] = useState<DailyReadings | null>(null);
   const [readingsStatus, setReadingsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [today, setToday] = useState("");
+  const [openedNoticeId, setOpenedNoticeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("aviso");
+    if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) setOpenedNoticeId(id);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -183,7 +189,7 @@ export default function PortalPage() {
   if (busy) return <ModuleShell><p role="status" className="card-panel p-6">Cargando tu portal...</p></ModuleShell>;
   if (!data && !adminData) return <ModuleShell><section className="card-panel p-6"><h1 className="mb-3 text-2xl font-bold">Mi portal</h1><p role="alert" className="text-red-700">{error || "No se pudo cargar el portal."}</p></section></ModuleShell>;
   if (!today) return <ModuleShell><p role="status" className="card-panel p-6">Cargando la fecha local...</p></ModuleShell>;
-  if (adminData) return <AdminPortalView data={adminData} today={today} readings={dailyReadings} readingsStatus={readingsStatus} />;
+  if (adminData) return <AdminPortalView data={adminData} today={today} readings={dailyReadings} readingsStatus={readingsStatus} openedNoticeId={openedNoticeId} />;
   if (!data) return <ModuleShell><section className="card-panel p-6"><h1 className="mb-3 text-2xl font-bold">Portal del servidor</h1><p role="alert" className="text-red-700">{error || "No se pudo cargar el portal."}</p></section></ModuleShell>;
 
   const { person, profile } = data;
@@ -337,6 +343,7 @@ export default function PortalPage() {
     <ServerServiceHistory />
 
     <section id="avisos" className="card-panel scroll-mt-24 p-4 sm:p-6">
+      {openedNoticeId && <OpenedNotice notices={notices} id={openedNoticeId} />}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">Avisos y actividades</h2>{unreadCount > 0 && <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-900">{unreadCount} sin leer</span>}</div>
       <details open className="rounded-lg border p-3">
         <summary className="cursor-pointer font-semibold">Avisos actuales ({activeNotices.length})</summary>
@@ -379,7 +386,7 @@ export default function PortalPage() {
   </section></ModuleShell>;
 }
 
-function AdminPortalView({ data, today, readings, readingsStatus }: { data: AdminPortalData; today: string; readings: DailyReadings | null; readingsStatus: "loading" | "ready" | "error" }) {
+function AdminPortalView({ data, today, readings, readingsStatus, openedNoticeId }: { data: AdminPortalData; today: string; readings: DailyReadings | null; readingsStatus: "loading" | "ready" | "error"; openedNoticeId: string | null }) {
   const localTime = timeInTijuana();
   const todayDate = new Date(today + "T00:00:00.000Z");
   const birthdays = data.birthdays.map((birthday) => {
@@ -451,6 +458,7 @@ function AdminPortalView({ data, today, readings, readingsStatus }: { data: Admi
       {!commissions.length ? <p className="text-sm text-slate-600">No hay comisiones próximas publicadas.</p> : <ul className="divide-y">{commissions.map((commission) => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={commission.id}><div><b>{commission.title}</b><p className="text-sm text-slate-600">{dateLabel(commission.mass_date)} · {data.times.find((time) => time.id === commission.mass_time_id)?.name ?? ""}</p></div><Link className="font-semibold text-[#1d4f7a] underline" href={"/comisiones/" + commission.id + "/preview"}>Ver preview</Link></li>)}</ul>}
     </section>
     <section id="avisos" className="card-panel scroll-mt-24 p-4 sm:p-6">
+      {openedNoticeId && <OpenedNotice notices={data.notices} id={openedNoticeId} />}
       <h2 className="mb-3 text-xl font-bold">Avisos</h2>
       <details open className="rounded-lg border p-3">
         <summary className="cursor-pointer font-semibold">Avisos actuales ({activeNotices.length})</summary>
@@ -466,6 +474,17 @@ function AdminPortalView({ data, today, readings, readingsStatus }: { data: Admi
       {!activities.length ? <p className="text-sm text-slate-600">No hay actividades próximas programadas.</p> : <ul className="divide-y">{activities.map((activity) => <li className="py-3" key={activity.id}><b>{activity.name}</b><p className="text-sm text-slate-600">{dateLabel(activity.activity_date)} · {activity.start_time.slice(0, 5)}</p></li>)}</ul>}
     </section>
   </section></ModuleShell>;
+}
+
+function OpenedNotice({ notices, id }: { notices: PublicNotice[]; id: string }) {
+  const notice = notices.find((item) => item.id === id);
+  useEffect(() => {
+    document.getElementById("aviso-abierto")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [id]);
+  return <div id="aviso-abierto" className="mb-4 scroll-mt-24 rounded-lg border border-blue-300 p-3">
+    <p className="mb-2 text-sm font-bold">Aviso de la notificación</p>
+    {notice ? <NoticeCard notice={notice} /> : <p role="status">Este aviso ya no está disponible o tu cuenta no tiene acceso.</p>}
+  </div>;
 }
 
 function NoticeCard({ notice, isRead, onMarkRead, relatedHref }: { notice: PublicNotice; isRead?: boolean; onMarkRead?: () => void; relatedHref?: string }) {

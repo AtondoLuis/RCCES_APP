@@ -7,7 +7,8 @@ import { ModuleShell } from "@/components/module-shell";
 import { SERVER_CLASSES, serverClassLabel, type ServerClassId } from "@/lib/server-classes";
 import { createClient } from "@/lib/supabase/client";
 
-type Notice = { id: string; title: string; description: string; status: "draft" | "published" | "archived"; priority: string; audience_type: "all" | "class" | "selected"; audience_class_id: string | null; published_at: string | null; expires_at: string | null; activity_id: string | null; announcement_recipients: { person_id: string }[] };
+type NoticeActivity = { activity_date: string; start_time: string };
+type Notice = { id: string; title: string; description: string; status: "draft" | "published" | "archived"; priority: string; audience_type: "all" | "class" | "selected"; audience_class_id: string | null; published_at: string | null; expires_at: string | null; activity_id: string | null; community_activities?: NoticeActivity | NoticeActivity[] | null; announcement_recipients: { person_id: string }[] };
 type Person = { id: string; first_name: string; last_name: string; display_name: string | null };
 type Activity = { id: string; name: string; activity_date: string };
 type Draft = Omit<Notice, "id" | "published_at" | "announcement_recipients"> & { id?: string; published_at?: string | null; selected_people: string[]; expiry_date: string };
@@ -27,7 +28,7 @@ export default function NoticeAdminPage() {
   const load = useCallback(async () => {
     if (!supabase) { setError("Supabase no está configurado."); setLoading(false); return; }
     const [noticesResult, peopleResult, activitiesResult] = await Promise.all([
-      supabase.from("announcements").select("id,title,description,status,priority,audience_type,audience_class_id,published_at,expires_at,activity_id,announcement_recipients(person_id)").order("updated_at", { ascending: false }),
+      supabase.from("announcements").select("id,title,description,status,priority,audience_type,audience_class_id,published_at,expires_at,activity_id,community_activities(activity_date,start_time),announcement_recipients(person_id)").order("updated_at", { ascending: false }),
       supabase.from("people").select("id,first_name,last_name,display_name").order("first_name"),
       supabase.from("community_activities").select("id,name,activity_date").gte("activity_date", new Intl.DateTimeFormat("en-CA", { timeZone: "America/Tijuana", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())).order("activity_date"),
     ]);
@@ -92,7 +93,7 @@ export default function NoticeAdminPage() {
   }
   async function copyNotice(notice: Notice) {
     setError(""); setMessage("");
-    const text = `${notice.title}\n\n${notice.description}`;
+    const text = formatWhatsAppNotice(notice);
     try {
       await navigator.clipboard.writeText(text);
       setMessage("Aviso copiado. Ya puedes pegarlo en WhatsApp.");
@@ -133,4 +134,23 @@ export default function NoticeAdminPage() {
       {notice.status === "published" && <Audience id={notice.id}/>}
     </article>)}</div> : <p className="text-slate-600">Aún no hay avisos.</p>}
   </section></ModuleShell>;
+}
+
+function formatWhatsAppNotice(notice: Notice) {
+  const linked = notice.community_activities;
+  const activity = Array.isArray(linked) ? linked[0] : linked;
+  const date = activity?.activity_date
+    ? new Intl.DateTimeFormat("es-MX", { dateStyle: "long", timeZone: "UTC" }).format(new Date(activity.activity_date + "T12:00:00Z"))
+    : notice.published_at
+      ? new Intl.DateTimeFormat("es-MX", { dateStyle: "long", timeZone: "America/Tijuana" }).format(new Date(notice.published_at))
+      : null;
+  const time = activity?.start_time?.slice(0, 5);
+  return [
+    "📢 *Aviso de RCCES App*",
+    `*${notice.title}*`,
+    date ? `📅 ${activity ? "Fecha" : "Publicado"}: ${date}` : null,
+    time ? `🕒 Hora: ${time}` : null,
+    "",
+    notice.description,
+  ].filter((line) => line !== null).join("\n");
 }

@@ -20,6 +20,13 @@ export async function POST(request: Request) {
     const claim = await client.rpc("claim_notice_push",{p_notice:body.id});
     if (claim.error) throw new AccessError(claim.error.code==="42501"?403:409, claim.error.code==="42501"?"Aviso no disponible o sin permiso.":"No se pudo iniciar el envío. Espera cinco minutos antes de reenviar.");
     requestId = claim.data as string;
+    const notice = await admin.from("announcements").select("id,title,description").eq("id",body.id).single();
+    if (notice.error || !notice.data) throw new Error();
+    const payload = JSON.stringify({
+      title: "RCCES · " + notice.data.title.slice(0, 100),
+      body: notice.data.description.slice(0, 240),
+      noticeId: notice.data.id,
+    });
     type Device = {endpoint:string;keys:{auth:string;p256dh:string}};
     const devices: Device[] = [];
     for (let from=0;;from+=500) {
@@ -34,7 +41,7 @@ export async function POST(request: Request) {
         const url=new URL(device.endpoint);
         if(url.protocol!=="https:" || url.port || url.username || url.password ||
           !["fcm.googleapis.com","updates.push.services.mozilla.com","web.push.apple.com"].includes(url.hostname)) throw new Error();
-        await push.sendNotification(device,JSON.stringify({body:"Tienes un aviso de RCCES. Abre Mi portal para consultarlo."}),{
+        await push.sendNotification(device,payload,{
           TTL:21600,timeout:4000,vapidDetails:{subject:VAPID_CONTACT,publicKey:NEXT_PUBLIC_VAPID_KEY,privateKey:VAPID_PRIVATE_KEY}
         });
         sent++;
