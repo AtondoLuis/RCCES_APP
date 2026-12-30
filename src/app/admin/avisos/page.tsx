@@ -1,4 +1,6 @@
 "use client";
+import { expiry,parishDay } from "@/lib/parish-time";
+import { Audience } from "@/components/community";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ModuleShell } from "@/components/module-shell";
@@ -42,7 +44,7 @@ export default function NoticeAdminPage() {
 
   function startEdit(notice: Notice) {
     setError(""); setMessage("");
-    setDraft({ ...notice, selected_people: (notice.announcement_recipients ?? []).map((recipient) => recipient.person_id), expiry_date: notice.expires_at?.slice(0, 10) ?? "" });
+    setDraft({ ...notice, selected_people: (notice.announcement_recipients ?? []).map((recipient) => recipient.person_id), expiry_date: notice.expires_at ? parishDay(notice.expires_at) : "" });
   }
   async function save() {
     if (!supabase || !draft || busy) return;
@@ -52,7 +54,7 @@ export default function NoticeAdminPage() {
     const params = {
       p_title: draft.title,
       p_description: draft.description,
-      p_expires_at: draft.expiry_date ? new Date(`${draft.expiry_date}T23:59:59`).toISOString() : null,
+      p_expires_at: draft.expiry_date ? expiry(draft.expiry_date) : null,
       p_activity_id: draft.activity_id || null,
       p_priority: draft.priority,
       p_audience_type: draft.audience_type,
@@ -103,6 +105,7 @@ export default function NoticeAdminPage() {
     {loading ? <p role="status">Cargando avisos...</p> : notices.length ? <div className="space-y-3">{notices.map((notice) => <article key={notice.id} className="rounded-lg border p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold">{notice.status === "draft" ? "Borrador" : notice.status === "published" ? "Publicado" : "Archivado"}</span><span className="ml-2 text-xs font-semibold uppercase text-slate-500">{notice.priority}</span><h3 className="mt-2 text-lg font-bold">{notice.title}</h3></div><div className="flex flex-wrap gap-2"><button disabled={busy} onClick={() => startEdit(notice)}>Editar</button>{notice.status !== "published" && <button className="primary" disabled={busy} onClick={() => setStatus(notice, "published")}>Publicar</button>}{notice.status !== "archived" && <button disabled={busy} onClick={() => setStatus(notice, "archived")}>Archivar</button>}</div></div>
       <p className="mt-2 whitespace-pre-wrap text-sm">{notice.description}</p><p className="mt-2 text-xs text-slate-500">Destinatarios: {notice.audience_type === "all" ? "Todos" : notice.audience_type === "class" ? serverClassLabel(notice.audience_class_id as ServerClassId | null) : "Servidores seleccionados"}</p>
+      {notice.status==="published" && <Audience id={notice.id}/> }
     </article>)}</div> : <p className="text-slate-600">Aún no hay avisos.</p>}
   </section></ModuleShell>;
 }

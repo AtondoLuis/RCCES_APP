@@ -1,4 +1,5 @@
 "use client";
+import {PeriodReport} from "@/components/period-report";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ModuleShell } from "@/components/module-shell";
@@ -235,6 +236,7 @@ export default function Contributions({ embedded = false, onChanged }: { embedde
     </div>
     {error && <div role="alert" className="mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
     {saved && <div role="status" className="mb-4 rounded border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{saved}</div>}
+    {canExport && <PeriodReport kind="Aportaciones"/>}
     {canManage && <details className="no-print mb-5 card-panel p-4">
       <summary className="cursor-pointer font-bold">+ Crear evento</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">

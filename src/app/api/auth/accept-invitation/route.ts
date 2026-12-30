@@ -52,9 +52,9 @@ export async function POST(request: Request) {
     if (claimed.error || !claimed.data) throw invalidInvite();
 
     if (found.data.profile_id) {
-      const profile = await admin.from("profiles").select("id,active,parish_id,role")
+      const profile = await admin.from("profiles").select("id,active,parish_id,role,phone_contact")
         .eq("id", found.data.profile_id).eq("parish_id", found.data.parish_id).maybeSingle();
-      if (profile.error || !profile.data || !profile.data.active) {
+      if (profile.error || !profile.data || !profile.data.active || profile.data.role==="ADMIN" || profile.data.phone_contact!==phone) {
         await admin.from("phone_invitations").update({ claimed_at: null }).eq("id", found.data.id).is("redeemed_at", null);
         throw invalidInvite();
       }

@@ -13,11 +13,11 @@ test("server portal permissions isolate personal records, honor overrides, and s
       create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
       create role authenticated; create role anon; create role service_role bypassrls;`);
-    let base = readFileSync(new URL("0001_initial_schema.sql", migrations), "utf8").replace(/^\uFEFF/, "").replace('create extension if not exists "pgcrypto";', "");
+    let base = readFileSync(new URL("0001_initial_schema.sql", migrations), "utf8").replace(/^\uFEFF/, "").replace(/^(create extension if not exists pg_cron|select cron\.schedule).*$/gm, "").replace('create extension if not exists "pgcrypto";', "");
     base = base.slice(0, base.indexOf("insert into storage.buckets")) + base.slice(base.indexOf("alter table public.services add column if not exists stable_key"));
     await db.exec(base);
     for (const filename of readdirSync(migrations).filter((filename) => filename.endsWith(".sql") && filename !== "0001_initial_schema.sql").sort()) {
-      await db.exec(readFileSync(new URL(filename, migrations), "utf8").replace(/^\uFEFF/, ""));
+      await db.exec(readFileSync(new URL(filename, migrations), "utf8").replace(/^\uFEFF/, "").replace(/^(create extension if not exists pg_cron|select cron\.schedule).*$/gm, ""));
     }
     await db.exec("grant usage on schema public,auth to authenticated; grant select,insert,update,delete on all tables in schema public to authenticated;");
     await db.query("insert into parishes(id,name) values($1,'RCCES')", [id(100)]);
@@ -40,6 +40,17 @@ test("server portal permissions isolate personal records, honor overrides, and s
     await db.exec("set role authenticated");
 
     assert.equal((await db.query("select has_app_permission('portal.view') as allowed")).rows[0].allowed, true);
+    assert.equal((await db.query("select * from service_responses()")).rows.length,1);
+    await db.query("select answer_mass($1,true,array[$2::uuid],date '2030-01-01',null)",[id(30),id(21)]);
+    assert.equal((await db.query("select attending from service_responses()")).rows[0].attending,true);
+    await assert.rejects(db.query("select answer_mass($1,true,array[$2::uuid],date '2030-01-02',null)",[id(31),id(21)]));
+    await db.exec("select portal_day((now() at time zone 'America/Tijuana')::date+1,true)");
+    assert.equal((await db.query("select * from person_availability where portal_day")).rows.length,1);
+    await assert.rejects(db.query("select * from daily_portal_devices()"));
+    await db.exec("insert into prayers(body,shared) values('privada',false),('compartida',true)");
+    assert.equal((await db.query("select body from prayers")).rows.length,2);
+    assert.equal((await db.query("select * from mass_log")).rows.length,0);
+    assert.equal((await db.query("select * from notice_audience($1)",[noticeId])).rows.length,0);
     assert.equal((await db.query("select phone_contact from profiles")).rows[0].phone_contact, "+526641234567");
     assert.deepEqual((await db.query("select id from people order by id")).rows.map((row) => row.id), [id(10)]);
     assert.deepEqual((await db.query("select title from masses order by title")).rows.map((row) => row.title), ["Comisión propia"]);
@@ -55,6 +66,14 @@ test("server portal permissions isolate personal records, honor overrides, and s
     await db.exec("reset role");
     await db.query("select set_config('test.uid',$1,false)", [id(1)]);
     await db.exec("set role authenticated");
+    assert.equal((await db.query("select * from coordination_totals()")).rows.length,1);
+    assert.equal((await db.query("select * from service_responses()")).rows.length,2);
+    assert.equal((await db.query("select * from mass_log")).rows.length>0,true);
+    assert.equal((await db.query("select * from notice_audience($1)",[noticeId])).rows.length,1);
+    await db.query("update masses set mass_date='2030-01-04' where id=$1",[id(30)]);
+    assert.equal((await db.query("select attending from service_responses() where mass_id=$1",[id(30)])).rows[0].attending,null);
+    assert.equal((await db.query("select body from prayers")).rows.length,1);
+    assert.equal((await db.query("select body from prayers")).rows[0].body,"compartida");
     await db.query("select set_profile_permission_overrides($1,$2)", [id(2), JSON.stringify([{ permission_key: "treasury.view", allowed: true }])]);
     await db.exec("reset role");
     await db.query("select set_config('test.uid',$1,false)", [id(2)]);

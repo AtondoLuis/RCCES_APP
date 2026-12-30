@@ -16,6 +16,7 @@ function loadTs(path, overrides = {}, globals = {}, suffix = "") {
   vm.runInNewContext(compiled, {
     module: testModule, exports: testModule.exports,
     require: (name) => name in overrides ? overrides[name]
+      : name.startsWith("@/components/") ? loadTs(`../src/components/${name.slice(13)}.tsx`, overrides)
       : name.startsWith("@/lib/") ? loadTs(`../src/lib/${name.slice(6)}.ts`)
       : name.startsWith("./") ? loadTs(`../src/lib/${name.slice(2)}.ts`)
       : require(name),
@@ -112,7 +113,7 @@ function formHarness() {
     manualSubtitle(subtitle) { mass = { ...mass, subtitle }; },
     changeDate(date) {
       hookIndex = 0;
-      const tree = component({ path: "/comisiones/m/editar", mass, canEdit: true, massTimes: [], services: [], categories: [], settings: {}, assignments: {}, setMass: (update) => { mass = typeof update === "function" ? update(mass) : update; } });
+      const tree = component({ path: "/comisiones/m/editar", parish:{name:"Parroquia"}, mass, canEdit: true, massTimes: [], services: [], categories: [], settings: {}, assignments: {}, setMass: (update) => { mass = typeof update === "function" ? update(mass) : update; } });
       findDate(tree).props.onChange({ target: { value: date } });
     },
   };

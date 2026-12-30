@@ -20,6 +20,7 @@ export default function DualLoginForm() {
   const router = useRouter();
   const supabase = createClient();
   const [method, setMethod] = useState<Method>("phone");
+  const [info,notify]=useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
@@ -108,6 +109,11 @@ export default function DualLoginForm() {
         <label className="mb-5 block"><span>Contraseña</span><div className="relative mt-1"><input className="w-full pr-12" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /><button type="button" className="absolute inset-y-0 right-2 my-auto grid h-10 w-10 place-items-center" aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"} aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={20} /> : <Eye size={20} />}</button></div></label>
         <button disabled={busy} className="w-full bg-[#13263d] text-white hover:bg-[#1d3a5b]" type="submit"><LogIn /> {busy ? "Validando..." : "Entrar como ADMIN"}</button>
       </form>}
+      <details className="mt-4 text-sm"><summary className="font-semibold">¿Olvidaste tu contraseña?</summary>
+      {method==="phone"?<p className="py-2">Pide al administrador un enlace de recuperación para tu celular registrado. Es de un solo uso y dura 30 minutos. <Link href="/aceptar-invitacion" className="underline">Ya tengo el código</Link></p>:<>
+      <p>Escribe tu correo de ADMIN arriba y abre el enlace en este navegador.</p>
+      <button disabled={!email.trim()||busy} onClick={async()=>{setBusy(true);try{const result=await supabase?.auth.resetPasswordForEmail(email.trim(),{redirectTo:location.origin+"/auth/callback"});if(!result||result.error)throw Error();notify("Si tu cuenta corresponde, revisa tu correo.")}catch{notify("No se pudo solicitar el enlace. Intenta más tarde.")}finally{setBusy(false)}}}>Solicitar enlace</button><p role="status">{info}</p></>}
+      </details>
       {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
       <p className="mt-5 text-center text-sm text-slate-600">¿Tienes un código? <Link className="font-bold underline" href="/aceptar-invitacion">Aceptar invitación</Link></p>
     </section>

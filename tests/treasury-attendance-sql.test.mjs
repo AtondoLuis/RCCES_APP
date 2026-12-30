@@ -13,11 +13,11 @@ test("treasury and attendance RPCs keep payments atomic, auditable, and unique",
       create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
       create role authenticated; create role anon; create role service_role bypassrls;`);
-    let base = readFileSync(new URL("0001_initial_schema.sql", migrations), "utf8").replace(/^\uFEFF/, "").replace('create extension if not exists "pgcrypto";', "");
+    let base = readFileSync(new URL("0001_initial_schema.sql", migrations), "utf8").replace(/^\uFEFF/, "").replace(/^(create extension if not exists pg_cron|select cron\.schedule).*$/gm, "").replace('create extension if not exists "pgcrypto";', "");
     base = base.slice(0, base.indexOf("insert into storage.buckets")) + base.slice(base.indexOf("alter table public.services add column if not exists stable_key"));
     await db.exec(base);
     for (const filename of readdirSync(migrations).filter((filename) => filename.endsWith(".sql") && filename !== "0001_initial_schema.sql").sort()) {
-      await db.exec(readFileSync(new URL(filename, migrations), "utf8").replace(/^\uFEFF/, ""));
+      await db.exec(readFileSync(new URL(filename, migrations), "utf8").replace(/^\uFEFF/, "").replace(/^(create extension if not exists pg_cron|select cron\.schedule).*$/gm, ""));
     }
     await db.exec("grant usage on schema public,auth to authenticated; grant select,insert,update,delete on all tables in schema public to authenticated;");
     await db.query("insert into parishes(id,name) values($1,'RCCES')", [id(100)]);
@@ -85,7 +85,10 @@ test("treasury and attendance RPCs keep payments atomic, auditable, and unique",
     }]);
     const statuses = await db.query("select status from attendance_records where activity_id=$1 order by server_id", [activityId]);
     assert.deepEqual(statuses.rows.map((row) => row.status), ["present", "absent"]);
-    await assert.rejects(db.query("select toggle_attendance($1,$2,false)", [activityId, id(10)]), /captura ya fue cerrada/);
+    // Managers may correct a closed activity, without reopening capture.
+    await db.query("select toggle_attendance($1,$2,false)", [activityId, id(10)]);
+    assert.equal((await db.query("select status from attendance_records where activity_id=$1 and server_id=$2",[activityId,id(10)])).rows[0].status,"absent");
+    await db.query("select toggle_attendance($1,$2,true)", [activityId, id(10)]);
 
     await db.exec("reset role");
     await db.query("select set_config('test.uid',$1,false)", [id(2)]);
